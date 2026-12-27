@@ -31,12 +31,12 @@ import ServiceManagement
                 NSApp.activate(ignoringOtherApps: true); alert.runModal(); exit(0)
             }
         }
-        reopen(home.path)
+        reopen(home.path, eject: "/Volumes/Diktat")                  // das Image hat ausgedient
     }
 
     /// Erst oeffnen, wenn dieses Exemplar weg ist, sonst holt macOS nur dieses hier nach vorn.
-    static func reopen(_ path: String = Bundle.main.bundlePath, _ flag: String = "") -> Never {
-        _ = try? Process.run(URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "sleep 1; open \"$0\" ${1:+--args \"$1\"}", path, flag])
+    static func reopen(_ path: String = Bundle.main.bundlePath, _ flag: String = "", eject: String = "") -> Never {
+        _ = try? Process.run(URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "sleep 1; open \"$0\" ${1:+--args \"$1\"}; [ -d \"$2\" ] && hdiutil detach -quiet \"$2\"", path, flag, eject])
         exit(0)
     }
 

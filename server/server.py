@@ -11,16 +11,20 @@ Verbrauch und Fehlerberichte, die jemand selbst abschickt.
     server.py bericht 7           einen davon lesen
     server.py start               Dienst starten (gehoert hinter HTTPS)
 """
-import base64, binascii, collections, hashlib, json, os, re, secrets, sqlite3, sys, threading, time, urllib.error, urllib.request
+import base64, binascii, collections, hashlib, json, os, pathlib, re, secrets, sqlite3, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPSTREAM = os.environ.get("DIKTAT_UPSTREAM", "https://openrouter.ai/api/v1/audio/transcriptions")
+IMAGE = os.environ.get("DIKTAT_DMG", "/daten/Diktat.dmg")    # legt release.sh dort ab, mit BLANK an der Stelle des Codes
+BLANK = b"dk_" + b"X" * 43
 KEY_FILE = os.environ.get("DIKTAT_SCHLUESSEL", "/run/secrets/openrouter")
 DB = os.environ.get("DIKTAT_DB", "/daten/diktat.db")
 HOME = os.environ.get("DIKTAT_ADRESSE", "https://diktat.skael.de")
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "einladung.html"), "rb") as f: PAGE = f.read()
+HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, "einladung.html"), "rb") as f: PAGE = f.read()
+PICTURES = {f"/bilder/{p.name}": p.read_bytes() for p in pathlib.Path(HERE, "bilder").glob("*.webp")}
 SCRIPT = base64.b64encode(hashlib.sha256(re.search(rb"<script>(.*?)</script>", PAGE, re.S)[1]).digest()).decode()
-PAGE_RULES = f"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{SCRIPT}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+PAGE_RULES = f"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{SCRIPT}'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 MODEL = "openai/gpt-transcribe"
 REPORT = 400_000             # Bytes je Fehlerbericht, hoechstens 5 je Stunde und 20 aufgehoben je Person
 BIGGEST = 6_000_000          # Bytes je Anfrage; die App schickt hoechstens 60 s, unkomprimiert sind das 2,6 MB
@@ -30,6 +34,7 @@ RESERVE = 0.01               # $ je laufender Anfrage vorgemerkt, damit viele zu
 lock = threading.Lock()
 running, recent = collections.Counter(), collections.defaultdict(collections.deque)
 slots = threading.BoundedSemaphore(40)
+kept = 0, b"", 0
 
 
 def db():
@@ -42,6 +47,17 @@ def db():
 
 def digest(code): return hashlib.sha256(code.encode()).hexdigest()
 def month(): return time.strftime("%Y-%m", time.gmtime())
+
+
+def image():
+    """Das DMG und die Stelle, an die der Code kommt. Liegt einmal im Speicher, bis release.sh ein neues hinlegt."""
+    global kept
+    when = os.stat(IMAGE).st_mtime_ns
+    if kept[0] != when:
+        with open(IMAGE, "rb") as f: data = f.read()
+        if data.count(BLANK) != 1: raise ValueError("DMG ohne eindeutige Stelle fuer den Code")
+        kept = when, memoryview(data), data.index(BLANK)
+    return kept[1:]
 
 
 def person(header):
@@ -82,11 +98,32 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             return self.answer(200, PAGE, **{"Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PAGE_RULES,
                                              "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"})
+        if self.path in PICTURES: return self.answer(200, PICTURES[self.path], **{"Content-Type": "image/webp", "Cache-Control": "public, max-age=3600"})
         if self.path != "/v1/key": return self.fail(404, "Gibt es nicht")
         who = person(self.headers.get("Authorization"))
         self.answer(200, {"data": {"limit_remaining": round(max(0, who[1]), 4), "name": who[0].split()[0]}}) if who else self.fail(401, "Code ungueltig")
 
+    def download(self):
+        """Dasselbe DMG fuer alle, nur der Code darin ist der eigene. Als Formular, damit er in keiner Adresse steht."""
+        length = self.headers.get("Content-Length", "")
+        if not length.isdigit() or int(length) > 200: return self.fail(413, "Zu gross")
+        code = self.rfile.read(int(length)).decode("ascii", "replace").removeprefix("code=").strip()
+        who = person("Bearer " + code)
+        if not who: return self.fail(401, "Code ungueltig")
+        try: data, at = image()
+        except (OSError, ValueError) as e:
+            print(f"Kein DMG: {e}", file=sys.stderr, flush=True)
+            return self.fail(503, "Gerade nicht erreichbar")
+        self.send_response(200)
+        for k, v in {"Content-Type": "application/x-apple-diskimage", "Content-Disposition": 'attachment; filename="Diktat.dmg"', "Content-Length": len(data),
+                     "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Connection": "close"}.items(): self.send_header(k, str(v))
+        self.end_headers(); self.close_connection = True
+        for part in (data[:at], code.encode(), data[at + len(BLANK):]):
+            for n in range(0, len(part), 65536): self.wfile.write(part[n:n + 65536])    # in Stuecken: die Zeitgrenze gilt je Schreiben
+        print(f"{who[0]}: Diktat geladen", file=sys.stderr, flush=True)
+
     def do_POST(self):
+        if self.path == "/Diktat.dmg": return self.download()
         if self.path not in ("/v1/audio/transcriptions", "/v1/bericht"): return self.fail(404, "Gibt es nicht")
         who = person(self.headers.get("Authorization"))
         if not who: return self.fail(401, "Code ungueltig")

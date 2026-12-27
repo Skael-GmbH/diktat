@@ -160,6 +160,10 @@ enum SelfTest {
         check(!Transcriber.saveKey("mein Passwort", to: file) && !Transcriber.saveKey("sk-ant-0123456789abcdef0123", to: file) && Transcriber.saveKey(" \(good)\n", to: file)
               && (try? String(contentsOf: file, encoding: .utf8)) == good
               && (try? FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int) == 0o600, "Schlüssel: nur echtes Format, nur fuer mich lesbar")
+        let app = dir.appendingPathComponent("Probe.app").path, code = "dk_" + String(repeating: "b", count: 43)
+        try? FileManager.default.createDirectory(atPath: app, withIntermediateDirectories: true)
+        for mark in ["dk_" + String(repeating: "X", count: 43), code] { setxattr(app, "de.skael.einladung", mark, mark.utf8.count, 0, 0); Transcriber.adoptInvitation(from: app, to: file)
+            check((try? String(contentsOf: file, encoding: .utf8)) == (mark == code ? code : good) && getxattr(app, "de.skael.einladung", nil, 0, 0, 0) < 0, "Einladung aus dem Download: \(mark.prefix(6))") }
         let clean = Report.scrub("\(NSHomeDirectory())/x Bearer \(good) dk_\(String(repeating: "a", count: 43)) fertig")
         check(!clean.contains(good) && !clean.contains("aaaa") && !clean.contains(NSHomeDirectory()) && clean.hasSuffix("fertig"), "Bericht ohne Schlüssel und Namen: \(clean)")
         check(Report.crash("{}\n{\"faultingThread\":0,\"exception\":{\"type\":\"EXC_BREAKPOINT\"},\"usedImages\":[{\"name\":\"Diktat\"}],\"threads\":[{\"frames\":[{\"imageIndex\":0,\"symbol\":\"finish\"},{\"imageIndex\":7,\"imageOffset\":5}]}]}")?.contains("Diktat finish\n  ? +5") == true, "Absturz lesbar")

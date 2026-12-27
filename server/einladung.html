@@ -10,88 +10,141 @@
 <meta property="og:description" content="Fn halten, sprechen, loslassen. Dein Text steht da.">
 <title>Diktat</title>
 <style>
-  :root { --live: #ff9442; --good: #5cdb85; --soft: #a9a9ae; --line: #2b2b2e; }
+  :root { --live: #ff9442; --deep: #a4541a; --good: #5cdb85; --soft: #b0b0b6; --line: #2b2b2e; --card: #0e0e10 }
   * { box-sizing: border-box; margin: 0 }
   ::selection { background: var(--live); color: #000 }
+  html { scroll-behavior: smooth }
   body { background: #000; color: #fff; font: 17px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; padding: 0 24px }
-  main { max-width: 620px; margin: 0 auto; padding: clamp(48px, 11vh, 120px) 0 72px }
-  h1 { font-size: clamp(34px, 7vw, 54px); line-height: 1.06; letter-spacing: -.03em; font-weight: 650; text-wrap: balance }
-  .lead { color: var(--soft); font-size: 19px; margin-top: 16px }
-
-  /* Zum Ausprobieren: die Taste halten, der Satz schreibt sich */
-  .demo { margin: 44px 0 52px }
-  .field { min-height: 92px; border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; font-size: 19px; background: #0d0d0e }
-  .field i { display: inline-block; width: 2px; height: 1.15em; vertical-align: -.2em; background: var(--live); margin-left: 1px; animation: blink 1.1s steps(1) infinite }
-  @keyframes blink { 50% { opacity: 0 } }
-  .keys { display: flex; gap: 9px; margin-top: 18px; align-items: center }
-  .key { font: inherit; height: 72px; border: 0; border-radius: 12px; background: #1b1b1d; color: #77777c; padding: 9px 11px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; font-size: 12px; width: 74px }
-  .key svg { width: 16px; height: 16px; align-self: flex-end; fill: none; stroke: currentColor; stroke-width: 1.5 }
-  .key.more { justify-content: flex-end }
-  #fn { background: var(--live); color: #000; width: 84px; font-size: 18px; font-weight: 600; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; box-shadow: 0 5px 0 #a4541a; transition: transform .12s cubic-bezier(.2,.9,.3,1), box-shadow .12s cubic-bezier(.2,.9,.3,1) }
-  #fn.down { transform: translateY(4px); box-shadow: 0 1px 0 #a4541a }
-  .hint { color: var(--soft); font-size: 15px; margin-left: 10px }
-
-  ol { list-style: none; padding: 0 }
-  li { padding: 26px 0; border-top: 1px solid var(--line) }
-  li p { color: var(--soft); margin-top: 12px }
-  h2 { font-size: 20px; font-weight: 600; letter-spacing: -.01em }
-  .go { appearance: none; border: 0; font: inherit; font-weight: 600; display: inline-block; margin-top: 16px; padding: 12px 24px; border-radius: 99px; background: #fff; color: #000; text-decoration: none; cursor: pointer; transition: background .15s }
-  .go:hover { background: #dcdcdf }
-  .go.later { background: #242427; color: #fff }
-  .go.later:hover { background: #323236 }
+  main { max-width: 1080px; margin: 0 auto; padding: clamp(40px, 9vh, 104px) 0 72px }
+  h1 { font-size: clamp(36px, 5.4vw, 60px); line-height: 1.04; letter-spacing: -.035em; font-weight: 650; text-wrap: balance }
+  h2 { font-size: clamp(24px, 3vw, 32px); font-weight: 650; letter-spacing: -.022em; line-height: 1.18; text-wrap: balance }
+  .lead { color: var(--soft); font-size: 19px; margin-top: 18px }
+  .soft { color: var(--soft) }
+  a { color: inherit }
   :focus-visible { outline: 3px solid var(--live); outline-offset: 3px }
-  details { margin-top: 16px; color: var(--soft); font-size: 15px }
-  summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #55555a }
-  details p { margin-top: 8px; font-size: 15px }
-  .fine { color: #8b8b91; font-size: 14px; margin-top: 30px; padding-top: 24px; border-top: 1px solid var(--line) }
-  .fine a { color: inherit }
-  .note { border-radius: 14px; background: #1b1b1d; padding: 18px 20px; margin-top: 28px }
   [hidden] { display: none !important }
-  @media (max-width: 480px) { .keys .more { display: none } }
-  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
+
+  .top { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(36px, 6vw, 80px); align-items: center }
+  .top > * { min-width: 0 }
+  .top.alone { grid-template-columns: minmax(0, 620px) }
+
+  .big { appearance: none; border: 0; font: inherit; font-size: 23px; font-weight: 650; letter-spacing: -.015em; width: 100%; min-height: 84px; padding: 0 28px; margin-top: 34px; border-radius: 22px; background: #fff; color: #000; display: flex; align-items: center; justify-content: center; gap: 14px; cursor: pointer; text-decoration: none; transition: background .15s, transform .12s }
+  .big svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
+  .big:hover { background: #e2e2e6 } .big:active { transform: scale(.985) }
+  .under { color: var(--soft); font-size: 15px; margin-top: 14px }
+  .go { appearance: none; border: 0; font: inherit; font-weight: 600; display: inline-block; margin-top: 18px; padding: 12px 22px; border-radius: 99px; background: #242427; color: #fff; text-decoration: none; cursor: pointer; transition: background .15s }
+  .go:hover { background: #333338 }
+  .note { border-radius: 18px; background: #1b1b1d; padding: 20px 22px; margin-top: 28px }
+
+  /* Ausprobieren: echtes Mikrofon, derselbe Weg wie in der App */
+  .demo { border: 1px solid var(--line); border-radius: 26px; background: var(--card); padding: 22px }
+  .demo label { font-weight: 600; display: block; margin-bottom: 14px }
+  textarea { display: block; width: 100%; height: 138px; resize: none; border: 1px solid var(--line); border-radius: 14px; background: #000; color: #fff; font: inherit; font-size: 19px; line-height: 1.45; padding: 15px 17px }
+  textarea::placeholder { color: #85858b }
+  .keys { display: flex; gap: 14px; margin-top: 18px; align-items: center }
+  #fn { appearance: none; border: 0; font: inherit; font-size: 19px; font-weight: 600; flex: none; width: 104px; height: 88px; border-radius: 15px; background: var(--live); color: #000; padding: 11px 13px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; box-shadow: 0 6px 0 var(--deep); transition: transform .12s cubic-bezier(.2,.9,.3,1), box-shadow .12s cubic-bezier(.2,.9,.3,1) }
+  #fn svg { width: 19px; height: 19px; align-self: flex-end; fill: none; stroke: currentColor; stroke-width: 1.5 }
+  #fn.down { transform: translateY(5px); box-shadow: 0 1px 0 var(--deep) }
+  .say { min-width: 0 } .say p { font-size: 16px; line-height: 1.4 }
+  .bars { display: flex; gap: 4px; height: 26px; align-items: center; margin-bottom: 6px }
+  .bars i { width: 4px; height: 100%; border-radius: 2px; background: var(--live); transform: scaleY(.14); transition: transform .08s linear }
+
+  /* Die Handgriffe ausserhalb von Diktat */
+  #steps { margin-top: clamp(72px, 13vh, 140px); scroll-margin-top: 28px }
+  ol { list-style: none; padding: 0; margin-top: 12px }
+  li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(24px, 5vw, 64px); align-items: center; padding: clamp(36px, 6vh, 60px) 0; border-top: 1px solid var(--line) }
+  li:first-child { border-top: 0 }
+  .no { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--live); color: #000; font-weight: 700; font-size: 17px; margin-bottom: 16px; font-variant-numeric: tabular-nums }
+  li p { color: var(--soft); margin-top: 12px; max-width: 42ch } li p b { color: #fff; font-weight: 600 }
+  figure { position: relative; border-radius: 20px; background: #1a1a1d; display: grid; place-items: center; padding: clamp(14px, 3vw, 34px) }
+  figure span { position: relative; display: block; width: 100% }
+  figure img { display: block; width: 100%; height: auto }
+  figure svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
+  .dim { fill: #000; opacity: .3 }
+  .box, .arrow { fill: none; stroke: #ff7a1a; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round }
+
+  details { margin-top: 28px; color: var(--soft); border-top: 1px solid var(--line); padding-top: 24px }
+  summary { cursor: pointer; font-weight: 600; color: #fff }
+  details p { margin-top: 14px; max-width: 68ch } details b { color: #fff; font-weight: 600 }
+  .fine { color: #8f8f95; font-size: 14px; margin-top: 32px; max-width: 78ch }
+  @media (max-width: 860px) { .top, li { grid-template-columns: minmax(0, 1fr) } li { gap: 24px } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } * { transition: none !important } }
 </style>
 </head>
 <body>
 <main>
-  <h1 id="title">Sprich, statt zu tippen.</h1>
-  <p class="lead">Fn halten, sprechen, loslassen.<br>Dein Text steht da, wo du gerade schreibst.</p>
+  <!-- Diktat hat keinen Zugang gefunden und den Browser geoeffnet: Code zurueckgeben, fertig -->
+  <section id="signin" hidden>
+    <h1 id="hello">Weiter zu Diktat</h1>
+    <p class="lead" id="how">Ein Klick, dann bist du angemeldet.</p>
+    <a class="big" id="back" style="max-width: 420px">Diktat öffnen</a>
+  </section>
 
-  <p class="note" id="bad" hidden>Diese Einladung gilt nicht mehr. Frag die Person, die sie dir geschickt hat, nach einer neuen.</p>
-  <div class="note" id="phone" hidden>Diktat läuft auf dem Mac. Schick dir diesen Link rüber und öffne ihn dort.<br><button class="go" id="share">Link an meinen Mac</button></div>
+  <div id="page">
+    <section class="top" id="top">
+      <div>
+        <h1 id="title">Sprich, statt zu tippen.</h1>
+        <p class="lead">Fn halten, sprechen, loslassen. Dein Text steht da, wo du gerade schreibst.</p>
+        <p class="note" id="bad" hidden>Diese Einladung gilt nicht mehr. Frag die Person, die sie dir geschickt hat, nach einer neuen.</p>
+        <div id="phone" hidden>
+          <button class="big" id="share">Link an meinen Mac</button>
+          <p class="under">Diktat läuft auf dem Mac. Öffne den Link dort, dann geht es weiter.</p>
+        </div>
+        <form id="get" method="post" action="/Diktat.dmg">
+          <input type="hidden" name="code" id="code">
+          <button class="big"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13M6 11l6 6 6-6M4 21h16"/></svg><span id="load">Diktat laden</span></button>
+          <p class="under" id="under">Kostenlos für dich. Deine Einladung steckt schon in der Datei, gib sie also nicht weiter.</p>
+        </form>
+      </div>
 
-  <div class="demo">
-    <div class="field" aria-live="off"><span id="said"></span><i></i></div>
-    <div class="keys">
-      <button class="key" id="fn" aria-label="Fn-Taste zum Ausprobieren, gedrückt halten"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="2.8" ry="6.5"/><path d="M1.5 8h13"/></svg>fn</button>
-      <span class="key more" aria-hidden="true">control</span><span class="key more" aria-hidden="true">option</span>
-      <span class="hint" id="hint">Halt die Taste gedrückt.</span>
-    </div>
-  </div>
+      <div class="demo" id="demo">
+        <label for="said">Probier es gleich hier aus</label>
+        <textarea id="said" placeholder="Hier landet, was du sagst."></textarea>
+        <div class="keys">
+          <button type="button" id="fn" aria-label="fn-Taste, gedrückt halten und sprechen"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="2.8" ry="6.5"/><path d="M1.5 8h13"/></svg>fn</button>
+          <div class="say">
+            <div class="bars" id="bars" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <p id="hint" role="status">Halt diese Taste mit der Maus gedrückt und sprich.</p>
+          </div>
+        </div>
+      </div>
+    </section>
 
-  <ol id="steps">
-    <li>
-      <h2>Laden und doppelklicken</h2>
-      <p>Öffne die geladene Datei und doppelklick auf Diktat. Es legt sich selbst in „Programme“ ab.</p>
-      <a class="go" id="load" href="https://github.com/Skael-GmbH/diktat/releases/latest/download/Diktat.dmg">Für den Mac laden</a>
+    <section id="steps">
+      <h2>Nach dem Laden: fünf Klicks</h2>
+      <ol id="list">
+        <li>
+          <div><span class="no">1</span><h2>Öffne die geladene Datei</h2><p>Doppelklick auf <b>Diktat.dmg</b> in deinem Ordner „Downloads“.</p></div>
+          <figure><span style="max-width: 732px"><img src="/bilder/laden.webp" width="732" height="412" loading="lazy" alt="Ordner Downloads, Diktat.dmg ist markiert"><svg viewBox="0 0 732 412" aria-hidden="true"><path class="dim" fill-rule="evenodd" d="M48 26h636a22 22 0 0 1 22 22v316a22 22 0 0 1 -22 22h-636a22 22 0 0 1 -22 -22v-316a22 22 0 0 1 22 -22zM238 79h76a14 14 0 0 1 14 14v88a14 14 0 0 1 -14 14h-76a14 14 0 0 1 -14 -14v-88a14 14 0 0 1 14 -14z"/><path class="box" d="M238 79h76a14 14 0 0 1 14 14v88a14 14 0 0 1 -14 14h-76a14 14 0 0 1 -14 -14v-88a14 14 0 0 1 14 -14z"/><path class="arrow" d="M466 207Q419 140 337 137M349 146L337 137L350 129"/></svg></span></figure>
+        </li>
+        <li>
+          <div><span class="no">2</span><h2>Doppelklick auf Diktat</h2><p>Dieses Fenster geht von selbst auf. Mehr ist darin nicht zu tun.</p></div>
+          <figure><span style="max-width: 612px"><img src="/bilder/doppel.webp" width="612" height="480" loading="lazy" alt="Geöffnetes Fenster mit dem Diktat-Symbol, das Symbol ist markiert"><svg viewBox="0 0 612 480" aria-hidden="true"><path class="dim" fill-rule="evenodd" d="M48 26h516a22 22 0 0 1 22 22v384a22 22 0 0 1 -22 22h-516a22 22 0 0 1 -22 -22v-384a22 22 0 0 1 22 -22zM265 211h82a20 20 0 0 1 20 20v122a20 20 0 0 1 -20 20h-82a20 20 0 0 1 -20 -20v-122a20 20 0 0 1 20 -20z"/><path class="box" d="M265 211h82a20 20 0 0 1 20 20v122a20 20 0 0 1 -20 20h-82a20 20 0 0 1 -20 -20v-122a20 20 0 0 1 20 -20z"/><path class="arrow" d="M476 332Q436 287 376 292M389 299L376 292L388 283"/></svg></span></figure>
+        </li>
+        <li>
+          <div><span class="no">3</span><h2>Klick auf „Fertig“</h2><p>Dein Mac hält Diktat beim ersten Mal an, weil Apple es noch nicht geprüft hat. <b>Nimm nicht den blauen Knopf</b>, der löscht Diktat wieder.</p></div>
+          <figure><span style="max-width: 350px"><img src="/bilder/fertig.webp" width="349" height="336" loading="lazy" alt="Hinweis von macOS: „Diktat“ nicht geöffnet. Der Knopf „Fertig“ ist markiert"><svg viewBox="0 0 349 336" aria-hidden="true"><path class="dim" fill-rule="evenodd" d="M48 26h253a22 22 0 0 1 22 22v240a22 22 0 0 1 -22 22h-253a22 22 0 0 1 -22 -22v-240a22 22 0 0 1 22 -22zM56 263h237a17 17 0 0 1 17 17v0a17 17 0 0 1 -17 17h-237a17 17 0 0 1 -17 -17v-0a17 17 0 0 1 17 -17z"/><path class="box" d="M56 263h237a17 17 0 0 1 17 17v0a17 17 0 0 1 -17 17h-237a17 17 0 0 1 -17 -17v-0a17 17 0 0 1 17 -17z"/><path class="arrow" d="M420 210Q352 220 319 280M332 273L319 280L317 265"/></svg></span></figure>
+        </li>
+        <li>
+          <div><span class="no">4</span><h2>Klick auf „Dennoch öffnen“</h2><p>Das steht in den Systemeinstellungen unter „Datenschutz &amp; Sicherheit“, weit unten.</p><a class="go" href="x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security">Diese Einstellung öffnen</a></div>
+          <figure><span style="max-width: 570px"><img src="/bilder/dennoch.webp" width="570" height="575" loading="lazy" alt="Systemeinstellungen, Datenschutz und Sicherheit. Der Knopf „Dennoch öffnen“ neben Diktat ist markiert"><svg viewBox="0 0 570 575" aria-hidden="true"><path class="dim" fill-rule="evenodd" d="M20 0h530a20 20 0 0 1 20 20v535a20 20 0 0 1 -20 20h-530a20 20 0 0 1 -20 -20v-535a20 20 0 0 1 20 -20zM428 425h103a14 14 0 0 1 14 14v6a14 14 0 0 1 -14 14h-103a14 14 0 0 1 -14 -14v-6a14 14 0 0 1 14 -14z"/><path class="box" d="M428 425h103a14 14 0 0 1 14 14v6a14 14 0 0 1 -14 14h-103a14 14 0 0 1 -14 -14v-6a14 14 0 0 1 14 -14z"/><path class="arrow" d="M350 322Q433 343 480 416M480 401L480 416L466 410"/></svg></span></figure>
+        </li>
+        <li>
+          <div><span class="no">5</span><h2>Noch einmal „Dennoch öffnen“</h2><p>Auch hier nicht der blaue Knopf. Danach bestätigst du mit Touch ID oder deinem Mac-Passwort.</p></div>
+          <figure><span style="max-width: 350px"><img src="/bilder/oeffnen.webp" width="349" height="402" loading="lazy" alt="Rückfrage von macOS: „Diktat“ öffnen? Der Knopf „Dennoch öffnen“ ist markiert"><svg viewBox="0 0 349 402" aria-hidden="true"><path class="dim" fill-rule="evenodd" d="M48 26h253a22 22 0 0 1 22 22v306a22 22 0 0 1 -22 22h-253a22 22 0 0 1 -22 -22v-306a22 22 0 0 1 22 -22zM56 295h237a17 17 0 0 1 17 17v0a17 17 0 0 1 -17 17h-237a17 17 0 0 1 -17 -17v-0a17 17 0 0 1 17 -17z"/><path class="box" d="M56 295h237a17 17 0 0 1 17 17v0a17 17 0 0 1 -17 17h-237a17 17 0 0 1 -17 -17v-0a17 17 0 0 1 17 -17z"/><path class="arrow" d="M420 242Q352 252 319 312M332 305L319 312L317 297"/></svg></span></figure>
+        </li>
+        <li>
+          <div><span class="no">6</span><h2>Ab hier führt dich Diktat</h2><p>Es zieht selbst in „Programme“ um und kennt deine Einladung schon. Mikrofon erlauben, fn-Taste freigeben, lossprechen.</p></div>
+          <figure><span style="max-width: 430px"><img src="/bilder/diktat.webp" width="552" height="600" loading="lazy" alt="Fenster „Diktat einrichten“ mit dem Knopf „Mikrofon erlauben“"></span></figure>
+        </li>
+      </ol>
       <details>
-        <summary>macOS will Diktat nicht öffnen?</summary>
-        <p>Klick im Hinweis auf „Fertig“. Öffne dann Systemeinstellungen, „Datenschutz &amp; Sicherheit“, scroll nach unten und klick bei Diktat auf „Dennoch öffnen“. Das ist nur beim ersten Mal nötig.</p>
+        <summary>Etwas klappt nicht?</summary>
+        <p><b>„Dennoch öffnen“ fehlt.</b> Doppelklick noch einmal auf Diktat, dann taucht der Knopf wieder auf.</p>
+        <p id="join"><b>Diktat fragt nach einem Zugang.</b> <a id="open" href="#">Einladung an Diktat übergeben</a></p>
       </details>
-    </li>
-    <li id="join">
-      <h2>Mit deiner Einladung verbinden</h2>
-      <p>Ein Klick, dann weiß Diktat, dass du eingeladen bist. Bezahlen musst du nichts.</p>
-      <a class="go later" id="open" href="#">Einladung übernehmen</a>
-    </li>
-    <li id="own" hidden>
-      <h2>Zugang eingeben</h2>
-      <p>Mit einem persönlichen Einladungslink geht das von selbst. Ohne Einladung nimmt Diktat deinen eigenen <a href="https://openrouter.ai/settings/keys" style="color:inherit">OpenRouter-Schlüssel</a>.</p>
-    </li>
-    <li>
-      <h2>Lossprechen</h2>
-      <p>Diktat fragt nach Mikrofon und Fn-Taste. Danach geht es in jedem Textfeld.</p>
-    </li>
-  </ol>
+    </section>
+  </div>
 
   <p class="fine">Für macOS 14 oder neuer mit Apple-Chip. Deine Aufnahmen und Texte liegen nur auf deinem Mac. Zum Umwandeln geht der Ton über diesen Server an OpenRouter und OpenAI, hier wird nichts davon gespeichert. Der Quelltext ist <a href="https://github.com/Skael-GmbH/diktat">offen</a>.</p>
 </main>
@@ -102,20 +155,33 @@ const found = /^#(dk_[A-Za-z0-9_-]{43})$/.exec(location.hash);
 if (found) store.code = found[1];
 const code = found ? found[1] : store.code;
 const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const auth = { Authorization: "Bearer " + code };
 
 if (code) {
-  $("open").href = "diktat://einladung/" + code;
-  fetch("/v1/key", { headers: { Authorization: "Bearer " + code } }).then(async r => {
-    if (r.status === 401) { $("bad").hidden = false; $("steps").hidden = true; delete store.code; return }
+  $("open").href = $("back").href = "diktat://einladung/" + code; $("code").value = code;
+  fetch("/v1/key", { headers: auth }).then(async r => {
+    if (r.status === 401) { $("bad").hidden = false; for (const id of ["steps", "get", "demo", "phone", "signin"]) $(id).hidden = true; $("page").hidden = false; $("top").classList.add("alone"); delete store.code; return }
     const name = r.ok && (await r.json()).data.name;
-    if (name) { $("title").textContent = name + ", sprich, statt zu tippen."; document.title = "Diktat für " + name }
+    if (name) { $("title").textContent = name + ", sprich, statt zu tippen."; $("hello").textContent = name + ", weiter zu Diktat"; document.title = "Diktat für " + name }
   }).catch(() => {});
-} else { $("join").hidden = true; $("own").hidden = false }
+} else {
+  // Ohne Einladung: die App fuer alle, mit eigenem Schluessel
+  $("demo").hidden = $("join").hidden = true; $("top").classList.add("alone");
+  $("get").addEventListener("submit", e => { e.preventDefault(); location.href = "https://github.com/Skael-GmbH/diktat/releases/latest/download/Diktat.dmg" });
+  $("under").innerHTML = 'Ohne persönlichen Einladungslink nimmt Diktat deinen eigenen <a href="https://openrouter.ai/settings/keys">OpenRouter-Schlüssel</a>.';
+}
 
-$("load").addEventListener("click", () => { $("load").classList.add("later"); $("open").classList.remove("later") });
+if (location.hash === "#anmelden") {
+  $("page").hidden = true; $("signin").hidden = false;
+  if (code) addEventListener("load", () => setTimeout(() => location.href = $("back").href, 300));
+  else { $("back").hidden = true; $("hello").textContent = "Öffne deinen Einladungslink"; $("how").textContent = "Dieser Browser kennt deine Einladung noch nicht. Öffne hier einmal deinen persönlichen Link, dann klick in Diktat noch einmal auf „Im Browser anmelden“." }
+}
+
+$("get").addEventListener("submit", () => { $("load").textContent = "Wird geladen …"; setTimeout(() => { $("load").textContent = "Noch einmal laden"; $("steps").scrollIntoView() }, 900) });
 
 if (phone) {
-  $("phone").hidden = false; $("steps").hidden = true;
+  $("phone").hidden = false; $("get").hidden = $("steps").hidden = true;
+  $("hint").textContent = "Halt diese Taste gedrückt und sprich.";
   const url = location.origin + "/" + (code ? "#" + code : "");
   $("share").addEventListener("click", async () => {
     if (navigator.share) return navigator.share({ url }).catch(() => {});
@@ -123,15 +189,69 @@ if (phone) {
   });
 }
 
-// Halten schreibt, Loslassen haelt an. Danach von vorn.
-const line = "Hey, ich bin in zehn Minuten da. Bestell mir schon mal einen Kaffee.".split(" "), fn = $("fn");
-let at = 0, timer;
-const step = () => { $("said").textContent = line.slice(0, ++at).join(" "); if (at >= line.length) { clearInterval(timer); $("hint").textContent = "So geht das überall." } };
-const down = e => { if (timer || (e.type === "keydown" && !/^( |Enter)$/.test(e.key))) return; e.preventDefault(); if (at >= line.length) { at = 0; $("said").textContent = "" } fn.classList.add("down"); $("hint").textContent = "Diktat hört zu."; timer = setInterval(step, 130) };
-const up = () => { if (!timer) return; clearInterval(timer); timer = 0; fn.classList.remove("down"); if (at < line.length) $("hint").textContent = "Halt die Taste gedrückt." };
-fn.addEventListener("pointerdown", down); fn.addEventListener("keydown", down);
+// Echte Probe. Die echte Fn-Taste sieht keine Webseite: Safari, Chrome und Firefox werfen sie weg. Darum die Taste auf dem Schirm.
+const fn = $("fn"), hint = t => $("hint").textContent = t, bars = [...$("bars").children];
+let mic, rate, held = false, parts = null, before = [], idle;
+async function listen() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  const ctx = new AudioContext(), tap = ctx.createScriptProcessor(2048, 1, 1);    // veraltet, laeuft aber ueberall und braucht keine zweite Datei
+  await ctx.resume(); rate = ctx.sampleRate;
+  tap.onaudioprocess = e => {
+    const s = new Float32Array(e.inputBuffer.getChannelData(0));
+    if (!parts) { before.push(s); if (before.length > 8) before.shift(); return }    // was kurz vor dem Druecken kam, gehoert dazu
+    parts.push(s);
+    const loud = Math.min(1, Math.sqrt(s.reduce((a, x) => a + x * x, 0) / s.length) * 9);
+    bars.forEach((b, i) => b.style.transform = `scaleY(${Math.max(.14, loud * (.55 + .45 * Math.sin(i * 1.9 + parts.length)))})`);
+    if (parts.length * 2048 > rate * 58) up();
+  };
+  ctx.createMediaStreamSource(stream).connect(tap); tap.connect(ctx.destination);
+  mic = { stop() { stream.getTracks().forEach(t => t.stop()); ctx.close(); mic = null; before = [] } };
+}
+async function wav(chunks) {
+  const n = chunks.reduce((a, c) => a + c.length, 0), off = new OfflineAudioContext(1, Math.ceil(n * 16000 / rate), 16000), buf = off.createBuffer(1, n, rate);
+  let at = 0; for (const c of chunks) { buf.copyToChannel(c, 0, at); at += c.length }
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  const s = (await off.startRendering()).getChannelData(0), out = new DataView(new ArrayBuffer(44 + s.length * 2));
+  const text = (p, t) => [...t].forEach((c, i) => out.setUint8(p + i, c.charCodeAt(0)));
+  text(0, "RIFF"); out.setUint32(4, 36 + s.length * 2, true); text(8, "WAVEfmt "); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, 16000, true); out.setUint32(28, 32000, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); text(36, "data"); out.setUint32(40, s.length * 2, true);
+  s.forEach((x, i) => out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+  let raw = ""; const bytes = new Uint8Array(out.buffer);
+  for (let i = 0; i < bytes.length; i += 32768) raw += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(raw);
+}
+async function down(e) {
+  if (held || (e.type === "keydown" && !/^( |Enter)$/.test(e.key))) return;
+  e.preventDefault(); held = true; fn.classList.add("down"); clearTimeout(idle);
+  if (!mic) {
+    hint("Dein Browser fragt nach dem Mikrofon. Klick auf „Erlauben“.");
+    try { await listen() } catch { held = false; fn.classList.remove("down"); return hint("Ohne Mikrofon geht es nicht. Erlaub es in der Adresszeile und versuch es noch einmal.") }
+    if (!held) return hint("Bereit. Jetzt halten und sprechen.");
+  }
+  parts = [...before]; $("bars").hidden = false; hint("Ich höre dich. Lass los, wenn du fertig bist.");
+}
+async function up() {
+  if (!held) return; held = false; fn.classList.remove("down");
+  if (!parts) return;
+  await new Promise(r => setTimeout(r, 180));    // die letzte Silbe
+  const got = parts; parts = null; before = []; $("bars").hidden = true;
+  idle = setTimeout(() => mic && !held && mic.stop(), 60000);
+  if (got.length * 2048 < rate * .7) return hint("Halt die Taste, solange du sprichst.");
+  if (!got.some(c => c.some(x => Math.abs(x) > .004))) return hint("Ich habe nichts gehört. Ist das richtige Mikrofon gewählt?");
+  hint("Kommt sofort …");
+  try {
+    const r = await fetch("/v1/audio/transcriptions", { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ language: "de", prompt: "Diese Sprachnachricht mischt Deutsch und Englisch. Transkribiere jede Sprache wörtlich und behalte englische Fachbegriffe, Firmen- und Produktnamen im Original.", input_audio: { format: "wav", data: await wav(got) } }) });
+    if (!r.ok) return hint(r.status === 402 ? "Dein Guthaben für diesen Monat ist aufgebraucht." : "Gerade nicht erreichbar. Versuch es gleich noch einmal.");
+    const text = (await r.json()).text.trim();
+    if (!text || text.startsWith("Diese Sprachnachricht mischt")) return hint("Das habe ich nicht verstanden. Noch einmal?");
+    $("said").value = ($("said").value + " " + text).trim(); $("said").scrollTop = 1e6;
+    hint(phone ? "So geht das am Mac überall." : "So geht das überall, sobald Diktat auf deinem Mac läuft. Dann mit der echten fn-Taste.");
+  } catch { hint("Keine Verbindung. Versuch es gleich noch einmal.") }
+}
+fn.addEventListener("pointerdown", down); fn.addEventListener("keydown", down); fn.addEventListener("keyup", up);
 for (const e of ["pointerup", "pointercancel", "blur"]) addEventListener(e, up);
-fn.addEventListener("keyup", up); fn.addEventListener("contextmenu", e => e.preventDefault());
+document.addEventListener("visibilitychange", () => { if (document.hidden && mic) { held = false; parts = null; fn.classList.remove("down"); $("bars").hidden = true; mic.stop() } });
+fn.addEventListener("contextmenu", e => e.preventDefault());
 </script>
 </body>
 </html>

@@ -18,7 +18,7 @@ class Up(BaseHTTPRequestHandler):
 
 up = ThreadingHTTPServer(("127.0.0.1", 0), Up); threading.Thread(target=up.serve_forever, daemon=True).start()
 open(tmp + "/key", "w").write(SECRET + "\n"); port = 18791
-env = {**os.environ, "DIKTAT_UPSTREAM": f"http://127.0.0.1:{up.server_port}/x", "DIKTAT_SCHLUESSEL": tmp + "/key", "DIKTAT_DB": tmp + "/d.db", "PORT": str(port)}
+env = {**os.environ, "DIKTAT_UPSTREAM": f"http://127.0.0.1:{up.server_port}/x", "DIKTAT_SCHLUESSEL": tmp + "/key", "DIKTAT_DB": tmp + "/d.db", "DIKTAT_DMG": tmp + "/x.dmg", "PORT": str(port)}
 cli = lambda *a: subprocess.run([sys.executable, here + "/server.py", *a], env=env, capture_output=True, text=True)
 mama, papa = cli("neu", "Mama Muster", "1").stdout.split()[0], cli("neu", "Papa", "50").stdout.split()[0]
 log = open(tmp + "/log", "w"); srv = subprocess.Popen([sys.executable, here + "/server.py", "start"], env=env, stdout=log, stderr=log)
@@ -46,6 +46,16 @@ try:
     # Die Einladungsseite: fuer alle gleich, ohne Namen, nur mit ihrem eigenen Skript
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=20); c.request("GET", "/"); r = c.getresponse(); page = r.read().decode(); outside.append(page)
     assert r.status == 200 and "Mama" not in page and "sha256-" in r.getheader("Content-Security-Policy") and call("GET", "/v1/key", mama)[1]["data"]["name"] == "Mama"
+    # Der eigene Download: gleiches DMG, nur der Code darin wechselt. Ohne gueltigen Code oder ohne eindeutige Stelle gibt es keins
+    def dmg(body):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=20); c.request("POST", "/Diktat.dmg", body, {"Content-Type": "application/x-www-form-urlencoded"}); r = c.getresponse(); return r.status, r.read(), r
+    blank, a, z = b"dk_" + b"X" * 43, os.urandom(300_000), os.urandom(200_000)
+    assert dmg("code=" + mama)[0] == 503
+    open(tmp + "/x.dmg", "wb").write(a + blank + z)
+    for who in (mama, papa): s, b, r = dmg("code=" + who); assert s == 200 and b == a + who.encode() + z and r.getheader("Content-Disposition") == 'attachment; filename="Diktat.dmg"' and "no-store" in r.getheader("Cache-Control")
+    assert [dmg(x)[0] for x in ("code=" + bad, "", "code=", "code=" + "x" * 300, "code=" + blank.decode())] == [401, 401, 401, 413, 401] and call("GET", "/Diktat.dmg")[0] == 404
+    open(tmp + "/x.dmg", "wb").write(z + blank + a); assert dmg("code=" + papa)[1] == z + papa.encode() + a, "neue Version nicht bemerkt"
+    open(tmp + "/x.dmg", "wb").write(blank + blank); assert dmg("code=" + papa)[0] == 503
     assert call("POST", "/", papa, GOOD)[0] == 404 and call("GET", "/einladung.html")[0] == 404 and call("GET", "/server.py")[0] == 404
     for path in ("/v1/chat/completions", "/v1/audio/transcriptions/../../key", "/run/secrets/openrouter", "/v1/models"): assert call("POST", path, papa, GOOD)[0] == 404 and call("GET", path, papa)[0] == 404
     for raw in (b"", b"{", b"[]", b"null", b'{"input_audio":1}', b'{"input_audio":{"data":"%%","format":"wav"}}', b'{"input_audio":{"data":"QUJD","format":"../x"}}'): assert call("POST", T, papa, raw=raw)[0] == 400, raw

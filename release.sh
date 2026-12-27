@@ -16,3 +16,6 @@ echo "$N" > "$D/version.txt"
 # gh legt erst einen Entwurf an und veroeffentlicht, wenn alles hochgeladen ist: keine App sieht eine halbe Version.
 gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Diktat $N" --notes "$NOTES" "$D/version.txt" "$D/Diktat.zip" "$D/Diktat.dmg"
 curl -fsSL https://github.com/Skael-GmbH/diktat/releases/latest/download/version.txt
+# Laeuft hier auch der Einladungsserver, bekommt er das DMG, in das er je Person den Code schreibt.
+DATEN="${DIKTAT_ORDNER:-$HOME/.diktat-server}/daten"
+if [ -d "$DATEN" ]; then rsync -az "$MAC":Projects/diktat/dist/Einladung.dmg "$DATEN/Diktat.dmg"; echo "Einladungsserver: Version $N"; fi

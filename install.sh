@@ -40,7 +40,7 @@ if [ -n "${DIKTAT_BUILD:-}" ]; then
   plutil -replace CFBundleVersion -string "$DIKTAT_BUILD" "$APP/Contents/Info.plist"; plutil -insert DiktatUpdates -bool true "$APP/Contents/Info.plist"
 fi
 cp .whisper/whisper-cli "$APP/Contents/Helpers/"; cp Paket/autostart.plist "$APP/Contents/Library/LaunchAgents/$LABEL.plist"
-[ -f Paket/Diktat.icns ] && cp Paket/Diktat.icns "$APP/Contents/Resources/"
+cp Paket/Diktat.icns Paket/mikrofon.png Paket/liste.png "$APP/Contents/Resources/"
 security unlock-keychain -p "$(cat "$SIGN/pw")" "$SIGN/diktat.keychain-db"
 # codesign sucht nur in der Suchliste: fuer diesen einen Aufruf vorn eintragen, danach die alte Liste zurueck.
 OLD=(); while IFS= read -r line; do OLD+=("$line"); done < <(security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')

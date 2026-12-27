@@ -19,7 +19,7 @@ services:
     init: true
     command: python -I /server.py start
     environment: { TMPDIR: /daten }
-    volumes: ["./server.py:/server.py:ro", "./einladung.html:/einladung.html:ro", "${DIKTAT_ORDNER:?}/daten:/daten", "${DIKTAT_ORDNER}/geheim/openrouter:/run/secrets/openrouter:ro"]
+    volumes: ["./server.py:/server.py:ro", "./einladung.html:/einladung.html:ro", "./bilder:/bilder:ro", "${DIKTAT_ORDNER:?}/daten:/daten", "${DIKTAT_ORDNER}/geheim/openrouter:/run/secrets/openrouter:ro"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/gesund', timeout=3)"]
       interval: 15s

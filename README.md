@@ -12,7 +12,7 @@ Ab macOS 14, Apple-Chip.
 
 ## Installieren
 
-**Fertige App:** [Diktat.dmg](https://github.com/Skael-GmbH/diktat/releases/latest/download/Diktat.dmg) laden, öffnen und auf Diktat doppelklicken. Es zieht selbst in „Programme“ um und führt dich durch den Rest. Es aktualisiert sich selbst: Einmal je Stunde fragt es GitHub nach einer neuen Version, nimmt sie nur mit unserer Signatur an und startet neu, wenn gerade niemand am Mac sitzt.
+**Fertige App:** [Diktat.dmg](https://github.com/Skael-GmbH/diktat/releases/latest/download/Diktat.dmg) laden, öffnen und auf Diktat doppelklicken. Hält macOS es an: „Fertig“ klicken, dann in den Systemeinstellungen unter „Datenschutz & Sicherheit“ auf „Dennoch öffnen“. [Hier mit Bildern](https://diktat.skael.de/#steps). Danach zieht es selbst in „Programme“ um und führt dich durch den Rest. Es aktualisiert sich selbst: Einmal je Stunde fragt es GitHub nach einer neuen Version, nimmt sie nur mit unserer Signatur an und startet neu, wenn gerade niemand am Mac sitzt.
 
 **Selbst bauen** (ohne automatische Updates):
 
@@ -30,7 +30,7 @@ Ein Fenster führt durch Zugang, Mikrofon und Fn-Taste und springt von selbst we
 
 **Eigener OpenRouter-Schlüssel.** Unter [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) anlegen und in der App eingeben. Eine Stunde Sprache kostet etwa 0,27 $. Setz dort am besten gleich ein Limit.
 
-**Einladungscode.** Jemand betreibt den Server aus [`server/`](server/) und zahlt für dich. Du bekommst einen persönlichen Link. Dort lädst du Diktat und verbindest es mit einem Klick.
+**Einladungscode.** Jemand betreibt den Server aus [`server/`](server/) und zahlt für dich. Du bekommst einen persönlichen Link. Dort kannst du es gleich im Browser ausprobieren und lädst Diktat mit deiner Einladung darin. Findet die App keine, öffnet „Im Browser anmelden“ die Seite, und die gibt den Code zurück.
 
 ## Selbst einladen
 

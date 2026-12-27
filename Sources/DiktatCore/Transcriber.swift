@@ -211,6 +211,18 @@ public final class Transcriber: @unchecked Sendable {
         return FileManager.default.createFile(atPath: file.path, contents: Data(key.utf8), attributes: [.posixPermissions: 0o600])
     }
 
+    /// Das DMG von der Einladungsseite bringt den Code als Vermerk an der App mit. Danach kommt er weg: wer die App weitergibt, soll nicht
+    /// den eigenen Zugang mitgeben. Eine neuere Einladung ersetzt eine aeltere, ein eigener Schluessel bleibt.
+    public static func adoptInvitation(from app: String = Bundle.main.bundlePath, to file: URL? = nil) {
+        var bytes = [UInt8](repeating: 0, count: 64)
+        let n = getxattr(app, "de.skael.einladung", &bytes, bytes.count, 0, 0)
+        guard n > 0 else { return }
+        defer { removexattr(app, "de.skael.einladung", 0) }
+        let code = String(decoding: bytes.prefix(n), as: UTF8.self)
+        guard code.hasPrefix("dk_"), !code.hasSuffix("XXXXXXXX"), file != nil || key() == nil || invited, saveKey(code, to: file) else { return }
+        if file == nil { Log.write("Einladung aus dem Download uebernommen") }
+    }
+
     private func cloud(_ pcm: Data, limit: Double, named: Bool = true) async throws -> String {
         guard let key = Self.key() else { throw TranscriberError(reason: "Schlüssel fehlt") }
         let m4a = try? Self.m4a(pcm)   // klappt nicht (Platte voll)? Dann eben unkomprimiert.

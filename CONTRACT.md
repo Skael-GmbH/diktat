@@ -16,6 +16,8 @@ Warum so: Notch und Kern sollen sich spaeter in anderen Mac-Apps wiederverwenden
 vorbauen: keine Plugin-Systeme, keine Protokolle mit nur einer Umsetzung. Nur saubere Grenzen.
 
 `server/` ist der kleine Einladungsserver (Python, nur Standardbibliothek). Er kennt den OpenRouter-Schluessel, die App nie.
+Sein Download ist fuer alle dasselbe DMG, nur der Code darin wird je Person ausgetauscht (`dmg.sh`, `Transcriber.adoptInvitation`).
+`bilder/` spielt den ersten Start auf einem frischen Mac bei GitHub durch und nimmt dabei jedes Fenster auf. Von dort sind die Bilder der Seite und der App.
 
 ## Regeln
 
@@ -25,7 +27,7 @@ vorbauen: keine Plugin-Systeme, keine Protokolle mit nur einer Umsetzung. Nur sa
 - Warnen, BEVOR es schiefgeht (kein Mikro-Recht, kein Schluessel, kein Netz und kein lokales Modell, Platte voll).
 - Diktat-Inhalte und Schluessel nie ins Log: das Log geht bei „Problem melden“ an den Gastgeber. Sichtbare Texte Deutsch, Du-Form, kurz, echte Umlaute.
 - `AXIsProcessTrusted()` nur ueber `Permissions.trusted`: kennt macOS die App noch nicht, wirft schon die Frage einen Systemdialog auf.
-  Nach jeder Aenderung am Erststart: `./erststart.sh dk_…` auf dem Mac, dazu `--bild <Ordner>` ansehen. Nach Aenderungen an der Fn-Taste: `--dieb`.
+  Nach jeder Aenderung am Erststart: Workflow „Frischer Mac“ laufen lassen und die Bilder ansehen, dazu `--bild <Ordner>`. Nach Aenderungen an der Fn-Taste: `--dieb`.
 - Kleinster Code, der es kann. Kommentare nur fuers Warum. Bewusste Vereinfachung: `// ponytail: Grenze, Ausweg`.
 
 ## Schnittstelle NotchKit

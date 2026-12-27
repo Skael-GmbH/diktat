@@ -4,6 +4,7 @@ import DiktatCore
 let args = CommandLine.arguments
 if args.count > 1, args[1].hasPrefix("--"), args[1] != Setup.again { SelfTest.run(Array(args.dropFirst())) }
 
+Transcriber.adoptInvitation()
 MainActor.assumeIsolated { Autostart.moveHome() }
 let label = Bundle.main.bundleIdentifier ?? Autostart.label
 let others = NSRunningApplication.runningApplications(withBundleIdentifier: label).filter { $0 != .current }

@@ -97,7 +97,7 @@ import SwiftUI
 
     func act() {
         switch step {
-        case .access: NSWorkspace.shared.open(URL(string: "https://diktat.skael.de/")!)
+        case .access: NSWorkspace.shared.open(URL(string: "https://diktat.skael.de/#anmelden")!)    // die Seite kennt den Code noch und ruft diktat://einladung/… auf
         case .microphone:
             if denied { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Microphone")!) }
             else { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
@@ -123,7 +123,7 @@ import SwiftUI
 }
 
 struct SetupView: View {
-    static let size = CGSize(width: 500, height: 480)
+    static let size = CGSize(width: 500, height: 520)
     @ObservedObject var setup: Setup
     @State private var typed = ""
     @FocusState private var focused: Bool
@@ -131,13 +131,14 @@ struct SetupView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Keys(down: setup.speaking, lit: setup.step == .say || setup.step == .fn).padding(.top, 58)
+            if let picture { Image(nsImage: picture).resizable().scaledToFit().frame(height: setup.step == .fn ? 262 : 214).padding(.top, 34).accessibilityHidden(true) }
+            else { Keys(down: setup.speaking, lit: setup.step == .say || setup.step == .fn).padding(.top, 58) }
             VStack(spacing: 8) {
                 Text(title).font(.system(size: 25, weight: .semibold)).foregroundStyle(.white)
                 Text(detail).font(.system(size: 14)).foregroundStyle(.white.opacity(0.72)).lineSpacing(2)
             }
             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 34).padding(.horizontal, 44)
+            .padding(.top, picture == nil ? 34 : 12).padding(.horizontal, 44)
             control.padding(.top, 22).padding(.horizontal, 60)
             Spacer(minLength: 0)
             progress.padding(.bottom, 24)
@@ -150,9 +151,19 @@ struct SetupView: View {
         .onChange(of: setup.step) { focused = true }
     }
 
+    /// Was macOS gleich zeigt, und wo man klickt. Aufgenommen auf einem frischen Mac, siehe bilder/.
+    private var picture: NSImage? {
+        switch setup.step {
+        case .microphone where !setup.denied: Self.microphone
+        case .fn where !AccessGuide.viaPicker && !setup.stuck: Self.list
+        default: nil
+        }
+    }
+    private static let microphone = Bundle.main.image(forResource: "mikrofon"), list = Bundle.main.image(forResource: "liste")
+
     private var title: String {
         switch setup.step {
-        case .access: "Übernimm deine Einladung"
+        case .access: "Melde dich an"
         case .microphone: setup.denied ? "Das Mikrofon ist gesperrt" : "Darf Diktat dich hören?"
         case .fn: "Gib Diktat die Fn-Taste"
         case .say: said ? "Das war’s schon" : setup.speaking ? "Ich höre dich" : setup.working ? "Kommt sofort" : "Halt Fn und sag etwas"
@@ -161,7 +172,7 @@ struct SetupView: View {
 
     private var detail: String {
         switch setup.step {
-        case .access: "Klick auf deiner Einladungsseite auf „Einladung übernehmen“. Oder setz hier deinen Code ein."
+        case .access: "Dein Browser kennt deine Einladung noch und gibt sie an Diktat weiter."
         case .microphone: setup.denied ? "Schalte Diktat in den Einstellungen unter „Mikrofon“ ein." : "Nur solange du die Fn-Taste hältst."
         case .fn:
             if setup.stuck { "Die Taste kommt noch nicht an. Gib Diktat in der Liste für alle Apps frei, nicht nur für einzelne." }
@@ -175,7 +186,7 @@ struct SetupView: View {
         switch setup.step {
         case .access:
             VStack(spacing: 14) {
-                Button("Zur Einladungsseite", action: setup.act).buttonStyle(SetupButton()).keyboardShortcut(.defaultAction)
+                Button("Im Browser anmelden", action: setup.act).buttonStyle(SetupButton()).keyboardShortcut(.defaultAction)
                 SecureField("", text: $typed)
                     .modifier(Field(hint: typed.isEmpty ? "Code oder OpenRouter-Schlüssel" : "")).focused($focused)
                     .onChange(of: typed) { if typed.count > 40 { setup.take(typed) } }
