@@ -5,9 +5,12 @@ t() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 foto() { t 10 /tmp/fenster foto "$1" "$O/$2.png"; }
 ax() { t 25 /tmp/fenster ax "$@"; }
 stand() { echo "--- $1 ($SECONDS s)"; t 10 /tmp/fenster liste | grep -v "| 2[0-9] "; t 15 screencapture -x "$O/$1-schirm.png"; }
+dialog() { /tmp/fenster liste | awk -F'|' '$1 ~ /coreautha|einstellungen/ {split($3,b," "); if (b[4]>250 && b[4]<310 && b[5]>330) {print b[2]+b[4]/2, b[3]+b[5]*0.63; exit}}'; }     # Mitte des Namensfelds
 passwort() {   # kein Touch ID hier: Name und Passwort des Hilfskontos eintippen. Meldet, ob macOS sie nahm
-  sleep 3; stand "$1"; t 25 osascript -e 'tell application "System Events"' -e 'key code 48 using shift down' -e 'delay 0.3' -e 'keystroke "a" using command down' -e 'keystroke "pruefer"' -e 'key code 48' -e 'delay 0.3' -e "keystroke \"$W\"" -e 'delay 0.5' -e 'key code 36' -e 'end tell' 2>&1 | cut -c1-200; sleep 5
-  ! /tmp/fenster liste | grep -q coreautha || { ax coreautha "^Abbrechen$" druecken; sleep 1; return 1; }
+  sleep 3; stand "$1"; N=$(dialog); /tmp/fenster klick $N; sleep .5
+  t 25 osascript -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'keystroke "pruefer"' -e 'delay 0.3' -e 'key code 48' -e 'delay 0.3' -e "keystroke \"$W\"" -e 'delay 0.5' -e 'end tell' 2>&1 | cut -c1-200; t 15 screencapture -x "$O/$1-getippt.png"
+  t 10 osascript -e 'tell application "System Events" to key code 36' 2>&1 | cut -c1-200; sleep 5; [ -z "$(dialog)" ] && { echo "Passwort angenommen"; return 0; }
+  ax coreautha "^Abbrechen$" druecken; ax com.apple.systempreferences "^Abbrechen$" druecken; sleep 1; return 1
 }
 sw_vers -productVersion; spctl --status; sudo sysadminctl -addUser pruefer -fullName Pruefer -password $W -admin 2>&1 | tail -1; dscl . -authonly pruefer $W && echo "Hilfskonto: Passwort stimmt"
 cd "$H"; swiftc -O fenster.swift -o /tmp/fenster 2>&1 | grep error & swiftc -O -import-objc-header schirm.h schirm.swift -o /tmp/schirm 2>&1 | grep error; wait
