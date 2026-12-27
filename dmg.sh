@@ -23,6 +23,7 @@ done
 if [ -n "$ID" ]; then
   codesign --timestamp --sign "$ID" "$DMG"
   xcrun notarytool submit "$DMG" --keychain-profile diktat --wait
-  xcrun stapler staple "$DMG"; spctl --assess --type open --context context:primary-signature -v "$DMG"
+  xcrun stapler staple "$DMG"; xcrun stapler staple "$APP"; spctl --assess --type open --context context:primary-signature -v "$DMG"
 else echo "ACHTUNG: ohne Developer ID, nur zum Testen"; fi
+ditto -c -k --keepParent "$APP" dist/Diktat.zip      # daraus aktualisieren sich installierte Apps
 ls -lh "$DMG" | awk '{print $5, $9}'; shasum -a 256 "$DMG"

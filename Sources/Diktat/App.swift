@@ -13,6 +13,7 @@ final class App: NSObject, NSApplicationDelegate {
     private let transcriber = Transcriber()
     private let notch = NotchController()
     private let fn = FnMonitor()
+    private let updater = Updater()
 
     private struct Live { let id: String; let recorder: Recorder; var locked = false; var live = false; var lost = false; var free = false
                           let since = Date(); let keys = App.keysPressed(); let awake: NSObjectProtocol }
@@ -59,9 +60,18 @@ final class App: NSObject, NSApplicationDelegate {
             // Die Meldung kommt kurz vor dem neuen Zustand.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { self?.connectFn(); self?.refresh(deep: false) } }
         }
+        updater.isQuiet = { [weak self] in
+            guard let self, live == nil, pending.isEmpty, status.regenerating.isEmpty, loading == nil, NSApp.modalWindow == nil else { return false }
+            return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) > 120
+        }
+        updater.onStuck = { [weak self] in
+            self?.notch.notify(.init(tone: .warn, symbol: "arrow.down.circle.fill", title: "Neue Version von Diktat", detail: "Dieses Mal musst du sie einmal selbst laden.",
+                                     sticky: true, action: ("Laden", { NSWorkspace.shared.open(Updater.page) })))
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in MainActor.assumeIsolated { self?.updater.check() } }
         hourly.repeats = true; hourly.interval = 3600; hourly.tolerance = 900
         hourly.schedule { [weak self] done in
-            Task { @MainActor in self?.refresh(deep: true, force: true); self?.clips.prune(); done(.finished) }
+            Task { @MainActor in self?.refresh(deep: true, force: true); self?.clips.prune(); self?.updater.check(); done(.finished) }
         }
         Log.write("gestartet, \(store.items.count) Aufnahmen")
     }
@@ -408,10 +418,11 @@ final class App: NSObject, NSApplicationDelegate {
 
     private func more() {
         let menu = NSMenu()
+        menu.addItem(withTitle: "Diktat, Version \(Updater.build)", action: nil, keyEquivalent: "")
         for (title, action) in [("Zugang ändern …", #selector(changeAccess)), ("Problem melden …", #selector(reportProblem))] {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
-        let copies = menu.insertItem(withTitle: "Kopiertes merken", action: #selector(toggleCopies), keyEquivalent: "", at: 1)
+        let copies = menu.insertItem(withTitle: "Kopiertes merken", action: #selector(toggleCopies), keyEquivalent: "", at: 2)
         copies.target = self; copies.state = remembersCopies ? .on : .off
         if !Autostart.byScript {
             menu.addItem(.separator())

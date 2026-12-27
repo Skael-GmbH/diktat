@@ -3,11 +3,14 @@ import ClipKit
 import DiktatCore
 
 /// `Diktat --test` prueft die Logik, `Diktat --probe datei.wav [tempo]` spielt eine Datei durch Aufnahme, Schnitt und Transkription.
+/// `Diktat --annehmen Diktat.app` sagt, ob die laufende Version dieses Update einspielen wuerde.
 enum SelfTest {
     static func run(_ args: [String]) -> Never {
         switch args[0] {
         case "--test": gestures(); segments(); voice(); MainActor.assumeIsolated { history() }; print("ok"); exit(0)
         case "--probe": probe(args)
+        case "--annehmen" where args.count == 2:
+            do { try Updater.verify(URL(fileURLWithPath: args[1])); print("ja"); exit(0) } catch { print("nein: \(error.localizedDescription)"); exit(1) }
         default: print("--test | --probe datei.wav [tempo]"); exit(2)
         }
     }

@@ -35,6 +35,10 @@ fi
 APP=dist/Diktat.app
 rm -rf dist; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers" "$APP/Contents/Library/LaunchAgents"
 cp .build/Diktat "$APP/Contents/MacOS/"; cp Paket/Info.plist "$APP/Contents/"
+# Nur Pakete aus release.sh haben eine Versionsnummer und aktualisieren sich selbst.
+if [ -n "${DIKTAT_BUILD:-}" ]; then
+  plutil -replace CFBundleVersion -string "$DIKTAT_BUILD" "$APP/Contents/Info.plist"; plutil -insert DiktatUpdates -bool true "$APP/Contents/Info.plist"
+fi
 cp .whisper/whisper-cli "$APP/Contents/Helpers/"; cp Paket/autostart.plist "$APP/Contents/Library/LaunchAgents/$LABEL.plist"
 [ -f Paket/Diktat.icns ] && cp Paket/Diktat.icns "$APP/Contents/Resources/"
 security unlock-keychain -p "$(cat "$SIGN/pw")" "$SIGN/diktat.keychain-db"

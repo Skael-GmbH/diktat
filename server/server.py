@@ -125,11 +125,12 @@ class Handler(BaseHTTPRequestHandler):
             print(f"{name}: OpenRouter {type(e).__name__} {status} nach {time.monotonic() - began:.1f} s, {length} B", file=sys.stderr, flush=True)
             return self.fail(429 if status == 429 else 503, "Gerade nicht erreichbar", **{"Retry-After": 2})
         usage = got.get("usage") or {}
+        version = (re.match(r"Diktat/\d{1,6}", self.headers.get("User-Agent") or "") or [""])[0]    # so sieht man, ob ein Update ankam
         with db() as c:
             c.execute("insert into verbrauch values(?,?,?,?,1) on conflict(name, monat) do update set dollar = dollar + excluded.dollar,"
                       " sekunden = sekunden + excluded.sekunden, anfragen = anfragen + 1",
                       (name, month(), float(usage.get("cost") or RESERVE), float(usage.get("seconds") or 0)))
-        print(f"{name}: ok nach {time.monotonic() - began:.1f} s, {length} B", file=sys.stderr, flush=True)
+        print(f"{name}: ok nach {time.monotonic() - began:.1f} s, {length} B, {version}", file=sys.stderr, flush=True)
         self.answer(200, {"text": text})
 
 

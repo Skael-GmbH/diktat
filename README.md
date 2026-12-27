@@ -12,6 +12,10 @@ Ab macOS 14, Apple-Chip.
 
 ## Installieren
 
+**Fertige App:** [Diktat.dmg](https://github.com/Skael-GmbH/diktat/releases/latest/download/Diktat.dmg) laden, Diktat in „Programme“ ziehen, dort öffnen. Sie aktualisiert sich selbst: Einmal je Stunde fragt sie GitHub nach einer neuen Version, nimmt sie nur mit unserer Signatur an und startet neu, wenn gerade niemand am Mac sitzt.
+
+**Selbst bauen** (ohne automatische Updates):
+
 ```sh
 xcode-select --install        # falls noch nicht da
 git clone https://github.com/Skael-GmbH/diktat && cd diktat
@@ -54,6 +58,6 @@ Eine Sicherheitslücke gefunden? Bitte nicht als Issue, sondern über „Securit
 
 ## Entwickeln
 
-`CONTRACT.md` erklärt Aufbau und Regeln. `.build/Diktat --test` und `python3 server/test_server.py` prüfen die Logik, `qualitaet/` die Erkennung bei schlechtem Ton. `./dmg.sh` baut das Paket zum Weitergeben.
+`CONTRACT.md` erklärt Aufbau und Regeln. `.build/Diktat --test` und `python3 server/test_server.py` prüfen die Logik, `qualitaet/` die Erkennung bei schlechtem Ton. `./dmg.sh` baut das Paket zum Weitergeben, `./release.sh "Was neu ist"` verteilt es an alle.
 
 MIT-Lizenz. Das lokale Modell ist [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT).
