@@ -1,0 +1,144 @@
+import AppKit
+import ClipKit
+import DiktatCore
+
+/// `Diktat --test` prueft die Logik, `Diktat --probe datei.wav [tempo]` spielt eine Datei durch Aufnahme, Schnitt und Transkription.
+enum SelfTest {
+    static func run(_ args: [String]) -> Never {
+        switch args[0] {
+        case "--test": gestures(); segments(); voice(); MainActor.assumeIsolated { history() }; print("ok"); exit(0)
+        case "--probe": probe(args)
+        default: print("--test | --probe datei.wav [tempo]"); exit(2)
+        }
+    }
+
+    private static func check(_ ok: Bool, _ what: String) { if !ok { print("FEHLER: \(what)"); exit(1) } }
+
+    /// Ablauf als Liste: "d" druecken, "u" loslassen, je mit Zeitpunkt. Liefert alle Aktionen; tick wie in der App nach jedem Loslassen.
+    private static func play(_ steps: [(String, Double)]) -> [FnGesture.Action] {
+        var g = FnGesture(), out: [FnGesture.Action] = []
+        for (i, step) in steps.enumerated() {
+            if let a = step.0 == "d" ? g.down(step.1) : step.0 == "e" ? g.enter() : g.up(step.1) { out.append(a) }
+            let next = i + 1 < steps.count ? steps[i + 1].1 : .infinity
+            if step.0 == "u", step.1 + FnGesture.gap < next, let a = g.tick(step.1 + FnGesture.gap) { out.append(a) }
+        }
+        return out
+    }
+
+    private static func gestures() {
+        check(play([("d", 0), ("u", 60)]) == [.start, .stop], "halten und loslassen")
+        check(play([("d", 0), ("u", 0.1), ("d", 0.25), ("u", 0.35)]) == [.start, .lock], "Doppel-Tap sperrt")
+        check(play([("d", 0), ("u", 0.1), ("d", 0.25), ("u", 0.35), ("d", 300), ("u", 300.1)]) == [.start, .lock, .unlock, .stop], "ein Tap beendet den Lock")
+        check(play([("d", 0), ("u", 60), ("d", 60.2), ("u", 60.3), ("d", 60.45), ("u", 60.55)]) == [.start, .lock, .unlock, .lock], "halten, dann Doppel-Tap laeuft weiter")
+        check(play([("d", 0), ("u", 60), ("d", 60.2), ("u", 90)]) == [.start, .stop], "kurz abgesetzt, weiter gehalten")
+        check(play([("d", 0), ("u", 0.1), ("d", 0.25), ("u", 0.35), ("d", 300), ("u", 320)]) == [.start, .lock, .unlock, .stop], "im Lock lang halten endet erst beim Loslassen")
+        check(play([("d", 0), ("u", 0.1), ("d", 0.25), ("u", 0.35), ("d", 300), ("u", 300.1), ("d", 300.25), ("u", 300.35)]) == [.start, .lock, .unlock, .lock], "Doppel-Tap im Lock laeuft weiter")
+        check(play([("d", 0), ("u", 0.1), ("d", 0.25), ("u", 0.35), ("d", 300), ("u", 320), ("d", 320.2), ("u", 320.3)]) == [.start, .lock, .unlock, .lock], "im Lock halten, loslassen, Tap: weiter")
+        check(play([("d", 0), ("u", 0.1)]) == [.start, .stop], "einzelner Tap")
+        check(play([("d", 0), ("u", 0.1), ("d", 0.25), ("u", 0.35), ("e", 300)]) == [.start, .lock, .stop], "Enter beendet den Lock")
+        check(play([("e", 0), ("d", 1), ("e", 2), ("u", 3), ("e", 5)]) == [.start, .stop], "Enter ohne Lock geht an die App")
+    }
+
+    private static func segments() {
+        func tone(_ s: Double, _ amp: Double) -> [Int16] { (0..<Int(s * 16000)).map { Int16(amp * 32767 * sin(Double($0) * 0.2)) } }
+        var seg = Segmenter(), out: [Segment] = [], total = 0.0
+        for _ in 0..<5 { for part in [tone(9, 0.1), tone(0.8, 0.0002)] { out += seg.feed(part); total += Double(part.count) / 16000 } }
+        if let last = seg.finish(total: total) { out.append(last) }
+        check(out.first?.start == 0 && abs((out.last?.end ?? 0) - total) < 0.001, "Abschnitte decken alles ab")
+        check(zip(out, out.dropFirst()).allSatisfy { $0.end == $1.start }, "Abschnitte ohne Luecke")
+        check(out.count == 3 && abs(out[0].end - 19.4) < 0.5, "Schnitt in der Pause: \(out)")
+        check(abs(out.reduce(0) { $0 + $1.voiced } - 45) < 1.5, "Sprechzeit stimmt")
+        var hard = Segmenter(); let long = hard.feed(tone(100, 0.1))
+        check(long.count >= 2 && long.allSatisfy { $0.end - $0.start <= 40 && $0.end - $0.start >= 29.9 }, "ohne Pause harter Schnitt: \(long)")
+        var loud = Segmenter(), noisy: [Segment] = []
+        for _ in 0..<4 { for part in (0..<30).flatMap({ _ in [tone(0.22, 0.3), tone(0.08, 0.08)] }) + [tone(0.8, 0.08)] { noisy += loud.feed(part) } }    // Rauschen -25 dB, Stimme -13
+        check(noisy.count == 2 && abs(noisy[0].end - 19.0) < 0.7 && noisy[0].voiced > 15, "Pause auch in lauter Umgebung: \(noisy)")
+        check(Transcriber.tidy(names: "Skael", "… dass Scale OS das macht. Und dann …") == "dass Skael OS das macht. Und dann", "Kanten und Firmenname")
+        var silent = Segmenter(); _ = silent.feed(tone(5, 0.0002))
+        check((silent.finish(total: 5)?.voiced ?? 1) < 0.25, "Stille ist keine Sprache")
+    }
+
+    /// Laerm ist keine Stimme, eine Stimme bleibt auch fast unhoerbar eine.
+    private static func voice() {
+        func pcm(_ s: [Double]) -> Data { s.map { Int16(max(-32768, min(32767, $0 * 32767))) }.withUnsafeBytes { Data($0) } }
+        var low = 0.0
+        let hiss = (0..<80_000).map { _ in Double.random(in: -0.1...0.1) }, hum = hiss.map { low = 0.98 * low + $0; return low * 0.3 }
+        check(!Transcriber.hearsVoice(pcm(hiss)) && !Transcriber.hearsVoice(pcm(hum)) && !Transcriber.hearsVoice(Data(count: 160_000)), "Laerm ist keine Stimme")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("diktat-test-\(getpid()).wav"); defer { try? FileManager.default.removeItem(at: file) }
+        let say = Process(); say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        say.arguments = ["-o", file.path, "--data-format=LEI16@16000", "Schick mir bitte die Rechnung von letzter Woche."]
+        try? say.run(); say.waitUntilExit()
+        guard let spoken = (try? Data(contentsOf: file))?.dropFirst(4096), spoken.count > 32_000 else { return check(false, "say liefert Ton") }
+        let quiet = Data(spoken).withUnsafeBytes { $0.bindMemory(to: Int16.self).map { Double($0) / 32767 * 0.03 } }
+        check(Transcriber.hearsVoice(Data(spoken)) && Transcriber.hearsVoice(pcm(quiet)), "Stimme erkannt, auch sehr leise")
+        let word = Data(spoken).prefix(20_000)
+        check(Transcriber.hearsVoice(Data(word)) && Transcriber.hearsVoice(Data(count: 64_000) + word), "Stimme erkannt, auch unter einer Sekunde und ganz am Ende")
+        let faint = pcm(quiet.map { $0 * 0.03 }), still = pcm(hiss.map { $0 * 0.01 })
+        check(!Transcriber.nothingSaid(faint, voiced: 0) && Transcriber.nothingSaid(still, voiced: 0) && Transcriber.nothingSaid(Data(count: 160_000), voiced: 0), "still ist nur, was nicht herausragt")
+    }
+
+    @MainActor private static func history() {
+        var cal = Calendar(identifier: .iso8601); cal.timeZone = .current
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 15))!    // Sonntag
+        let clips = [0, 0, 1, 2, 6, 7, 8, 13, 14, 60].map { d in
+            Entry.clip(Clip.test("\(d)", at: cal.date(byAdding: .day, value: -d, to: now)!)) }
+        let got = Chapter.make(clips.shuffled(), now: now)
+        check(got.map(\.title) == ["Heute", "Gestern", "Freitag", "Montag", "14. bis 20. Dezember", "7. bis 13. Dezember", "Oktober 2026"], "Abschnitte: \(got.map(\.title))")
+        check(got.map(\.count) == [2, 1, 1, 1, 3, 1, 1] && got[4].days.count == 3, "Zahlen: \(got.map(\.count))")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("diktat-test-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("schluessel"), good = "sk-or-v1-" + String(repeating: "0a", count: 12)
+        check(!Transcriber.saveKey("mein Passwort", to: file) && !Transcriber.saveKey("sk-ant-0123456789abcdef0123", to: file) && Transcriber.saveKey(" \(good)\n", to: file)
+              && (try? String(contentsOf: file, encoding: .utf8)) == good
+              && (try? FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int) == 0o600, "Schlüssel: nur echtes Format, nur fuer mich lesbar")
+        let clean = Report.scrub("\(NSHomeDirectory())/x Bearer \(good) dk_\(String(repeating: "a", count: 43)) fertig")
+        check(!clean.contains(good) && !clean.contains("aaaa") && !clean.contains(NSHomeDirectory()) && clean.hasSuffix("fertig"), "Bericht ohne Schlüssel und Namen: \(clean)")
+        check(Report.crash("{}\n{\"faultingThread\":0,\"exception\":{\"type\":\"EXC_BREAKPOINT\"},\"usedImages\":[{\"name\":\"Diktat\"}],\"threads\":[{\"frames\":[{\"imageIndex\":0,\"symbol\":\"finish\"},{\"imageIndex\":7,\"imageOffset\":5}]}]}")?.contains("Diktat finish\n  ? +5") == true, "Absturz lesbar")
+        check(!ClipStore.isSecret("sk-learn ist gut") && !ClipStore.isSecret("Schick mir ghp_0123456789abcdef0123 bitte"), "normaler Text ist kein Schluessel")
+        let board = NSPasteboard(name: .init("diktat-test-\(getpid())")); defer { board.releaseGlobally() }
+        let store = ClipStore(dir), long = String(repeating: "lang ", count: 2000)
+        func put(_ s: String, _ extra: String? = nil) {
+            board.clearContents(); board.setString(s, forType: .string)
+            if let extra { board.addTypes([.init(extra)], owner: nil) }
+            store.look(board)
+        }
+        put("eins"); put("zwei"); put("geheim", "org.nspasteboard.ConcealedType"); put("selbst", ClipStore.mine.rawValue); put("sk-or-v1-" + String(repeating: "0a", count: 12)); put("ghp_0123456789abcdef0123\n"); put(long); put("eins"); put(long)
+        check(store.items.map { $0.text.prefix(4) } == ["lang", "eins", "zwei"], "Kopiertes: \(store.items.map { $0.text.prefix(9) })")
+        check(ClipStore(dir).items.map(\.id) == store.items.map(\.id) && store.fullText(store.items[0]) == long, "Kopiertes nach Neustart")
+        store.remove(store.items[1])
+        check(ClipStore(dir).items.count == 2 && (try? String(contentsOf: dir.appendingPathComponent("verlauf.jsonl"), encoding: .utf8).contains("eins")) == false, "Geloeschtes ist weg")
+    }
+
+    private static func probe(_ args: [String]) -> Never {
+        guard args.count > 1 else { print("Datei fehlt"); exit(2) }
+        let speed = args.count > 2 ? Double(args[2]) ?? 1 : 1
+        let source = URL(fileURLWithPath: args[1])
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent("diktat-probe-\(getpid()).wav")
+        Task.detached {
+            let transcriber = Transcriber()
+            try? await Task.sleep(nanoseconds: 300_000_000)    // Netzstatus abwarten
+            print("Wege: \(await transcriber.check()) online=\(transcriber.online)")
+            let rec = Recorder(url: target), lock = NSLock(), t0 = Date()
+            var tasks: [(Segment, Task<Transcript, Error>)] = []
+            rec.onSegment = { seg in
+                let task = Task { try await transcriber.transcribe(Wav.pcm(target, from: seg.start, to: seg.end), voiced: seg.voiced) }
+                lock.withLock { tasks.append((seg, task)) }
+                print(String(format: "%6.2f s  Abschnitt %.1f-%.1f (Sprache %.1f)", Date().timeIntervalSince(t0), seg.start, seg.end, seg.voiced))
+            }
+            do {
+                try rec.simulate(Wav.pcm(source, from: 0, to: Wav.seconds(source)), speed: speed)
+                let total = await withCheckedContinuation { c in rec.stop { c.resume(returning: $0) } }
+                let stopped = Date()
+                for (seg, task) in lock.withLock({ tasks }) {
+                    let r = try await task.value
+                    print("[\(Int(seg.start)) s, \(r.engine.rawValue)] \(r.text)")
+                }
+                print(String(format: "Audio %.1f s, Text %.2f s nach dem Stopp", total, Date().timeIntervalSince(stopped)))
+                try? FileManager.default.removeItem(at: target)
+                exit(0)
+            } catch { print("FEHLER: \(error)"); exit(1) }
+        }
+        dispatchMain()
+    }
+}

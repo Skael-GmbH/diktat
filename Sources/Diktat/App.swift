@@ -1,0 +1,501 @@
+import AppKit
+import ClipKit
+import DiktatCore
+import NotchKit
+
+/// Der Ablauf: Fn -> Aufnahme -> Abschnitte transkribieren, schon waehrend gesprochen wird -> einfuegen.
+@MainActor
+final class App: NSObject, NSApplicationDelegate {
+    private let store = Store()
+    private let clips = ClipStore(Paths.clips)
+    private var loading: String?          // Fortschritt des Modells
+    private let status = AppStatus()
+    private let transcriber = Transcriber()
+    private let notch = NotchController()
+    private let fn = FnMonitor()
+
+    private struct Live { let id: String; let recorder: Recorder; var locked = false; var live = false; var lost = false; var free = false
+                          let since = Date(); let keys = App.keysPressed(); let awake: NSObjectProtocol }
+    private var live: Live?
+    private var jobs: [String: [Task<Void, Never>]] = [:]    // je Aufnahme ihre laufenden Abschnitte
+    private var pending: Set<String> = []                     // gestoppt, Text noch nicht fertig
+    private var delivery: Task<Void, Never>?                  // Einfuegen streng nacheinander
+    private var hindrances: [Hindrance] = []
+    private var warned: Set<String> = []
+    private var checkedAt = Date.distantPast
+    private var axWait: Timer?
+    private var arrived: Task<Void, Never>?                   // solange steht der gruene Haken
+    private var fnMisses = 0                                  // Freigabe da, Taste trotzdem nicht erreichbar
+    private let hourly = NSBackgroundActivityScheduler(identifier: "de.skael.diktat.pruefung")
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        store.load()
+        notch.setContent(HistoryView(
+            store: store, clips: clips, status: status,
+            copy: { [weak self] entry in self?.copy(entry) },
+            regenerate: { [weak self] rec in self?.regenerate(rec.id) },
+            reveal: { NSWorkspace.shared.activateFileViewerSelecting([Paths.audio($0.id)]) },
+            fix: { [weak self] fix in self?.run(fix) },
+            more: { [weak self] in self?.more() },
+            close: { [weak self] in self?.notch.close() }))
+        clips.onTrouble = { Log.write("Zwischenablage-Verlauf: \($0)") }
+        if remembersCopies { clips.watch() }
+        Autostart.ensure()
+        notch.onOpenChange = { [weak self] open in if open { self?.refresh(deep: true) } }
+        fn.onAction = { [weak self] action in self?.handle(action) }
+        transcriber.onOnlineChange = { [weak self] _ in
+            self?.refresh(deep: true, force: true)
+        }
+        connectFn()
+        AccessGuide.shared.watch()
+        Permissions.request { [weak self] in self?.refresh(deep: true, force: true) }   // kommt sofort, wenn schon entschieden
+        recover()
+
+        // Nur Ereignisse, kein Dauertakt: aufwachen, Freigabe geaendert, einmal je Stunde.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.connectFn(); self?.refresh(deep: true, force: true) }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
+            // Die Meldung kommt kurz vor dem neuen Zustand.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { self?.connectFn(); self?.refresh(deep: false) } }
+        }
+        hourly.repeats = true; hourly.interval = 3600; hourly.tolerance = 900
+        hourly.schedule { [weak self] done in
+            Task { @MainActor in self?.refresh(deep: true, force: true); self?.clips.prune(); done(.finished) }
+        }
+        Log.write("gestartet, \(store.items.count) Aufnahmen")
+    }
+
+    // MARK: Fn
+
+    private func connectFn() {
+        if AXIsProcessTrusted() {
+            if fn.start() {
+                guard axWait != nil else { return }
+                axWait?.invalidate(); axWait = nil; fnMisses = 0
+                Log.write("Freigabe da, Fn-Taste verbunden")
+                return notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat ist bereit", detail: "Halt Fn und sprich."))
+            }
+            fnMisses += 1
+            if fnMisses == 1 { Log.write("Fn-Taste laesst sich trotz Freigabe nicht anbinden") }
+        } else { fn.stop() }
+        guard axWait == nil else { return }
+        axWait = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, AXIsProcessTrusted() else { return }
+                self.connectFn(); self.refresh(deep: false)
+            }
+        }
+    }
+
+    private func handle(_ action: FnGesture.Action) {
+        switch action {
+        case .start: start()
+        case .stop: stop()
+        case .lock: live?.locked = true; live?.free = true; showActivity()
+        case .unlock: live?.locked = false; showActivity()
+        }
+    }
+
+    // MARK: Aufnahme
+
+    private func start() {
+        guard live == nil else { return }
+        refresh(deep: false, quiet: true)
+        if let hurdle = status.hurdles.first(where: \.blocking) {
+            if hurdle.fix == nil { Permissions.request { [weak self] in self?.refresh(deep: false) } }
+            return notch.notify(.init(tone: .bad, symbol: "mic.slash.fill", title: hurdle.title, detail: hurdle.detail, sticky: true, action: open(hurdle)))
+        }
+        var id: String?
+        do {
+            let rec = try store.create()
+            id = rec.id
+            let recorder = Recorder(url: Paths.audio(rec.id))
+            // Der Kern meldet von seinem Aufnahme-Thread; ueber die Hauptschlange bleibt die Reihenfolge erhalten.
+            recorder.onSegment = { [weak self] seg in DispatchQueue.main.async { MainActor.assumeIsolated { self?.add(seg, to: rec.id) } } }
+            recorder.onLevel = { [weak self] level in DispatchQueue.main.async { MainActor.assumeIsolated { self?.notch.level = level } } }
+            recorder.onLive = { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.live?.live = true; self?.showActivity() } } }
+            recorder.onTrouble = { [weak self] t in DispatchQueue.main.async { MainActor.assumeIsolated { self?.trouble(t) } } }
+            try recorder.start()
+            live = Live(id: rec.id, recorder: recorder,
+                        awake: ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Aufnahme"))
+            Paster.prepare()
+            showActivity()
+            apply(quiet: false)
+            // Warnen, bevor jemand zehn Minuten umsonst spricht.
+            if !Transcriber.canTranscribe(currentHindrances()) {
+                notch.notify(.init(tone: .warn, symbol: "exclamationmark.triangle.fill", title: "Transkription geht gerade nicht",
+                                   detail: "Ich nehme auf und speichere alles. Den Text holst du dann mit „Nochmal versuchen“.", sticky: true))
+            }
+        } catch {
+            if let id { store.discard(id) }
+            Log.write("Start: \(error.localizedDescription)")
+            notch.notify(.init(tone: .bad, symbol: "externaldrive.badge.xmark", title: "Aufnahme startet nicht", detail: error.localizedDescription, sticky: true))
+        }
+    }
+
+    private func stop() {
+        guard let done = live else { return }
+        live = nil
+        // Beim Halten getippt, nie freihaendig: vermutlich war Fn nur Zusatztaste (Fn+Pfeil, Fn+Entf).
+        let typed = !done.free && Self.keysPressed() != done.keys
+        pending.insert(done.id)
+        showActivity()
+        done.recorder.stop { [weak self] total in
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                ProcessInfo.processInfo.endActivity(done.awake)
+                self?.finish(done.id, total: total, gap: Date().timeIntervalSince(done.since) - total, typed: typed)
+            } }
+        }
+    }
+
+    private nonisolated static func keysPressed() -> UInt32 {
+        CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)
+    }
+
+    private func add(_ seg: Segment, to id: String) {
+        store.update(id) { $0.segments.append(seg); $0.duration = seg.end }
+        jobs[id, default: []].append(Task { [weak self] in await self?.transcribe(seg, of: id) })
+    }
+
+    private func transcribe(_ seg: Segment, of id: String) async {
+        do {
+            let result = try await transcriber.transcribe(Wav.pcm(Paths.audio(id), from: seg.start, to: seg.end), voiced: seg.voiced)
+            store.update(id) { rec in
+                guard let i = rec.segments.firstIndex(where: { $0.start == seg.start }) else { return }
+                rec.segments[i].text = result.text; rec.segments[i].engine = result.engine.rawValue
+            }
+            if result.engine == .cloud, !result.text.isEmpty, hindrances.contains(.offline) { hindrances.removeAll { $0 == .offline }; apply(quiet: true) }
+        } catch is CancellationError {
+            return
+        } catch {
+            store.update(id) { $0.note = error.localizedDescription }
+            Log.write("Abschnitt \(id) ab \(Int(seg.start)) s: \(error.localizedDescription)")
+            refresh(deep: true, force: true)
+            if live?.id == id {
+                notch.notify(.init(tone: .warn, symbol: "exclamationmark.triangle.fill", title: "Text hakt gerade",
+                                   detail: "Sprich ruhig weiter, das Audio wird gespeichert.", sticky: true))
+            }
+        }
+    }
+
+    /// `gap`: so lange lief die Aufnahme, ohne dass Ton auf die Platte kam. Der Anlauf des Mikrofons (unter 3 s) zaehlt nicht.
+    private func finish(_ id: String, total: Double, gap: Double, typed: Bool) {
+        guard let rec = store.get(id) else { return }
+        // Versehentlicher Tap (z. B. Fn+Pfeil): nichts gesagt, nichts behalten.
+        if total < (typed ? 10 : 1.2), rec.segments.reduce(0, { $0 + $1.voiced }) < Transcriber.leastVoiced,
+           !Transcriber.hearsVoice((try? Wav.pcm(Paths.audio(id), from: 0, to: total)) ?? Data()) {
+            jobs[id]?.forEach { $0.cancel() }
+            jobs[id] = nil; pending.remove(id); store.discard(id); showActivity()
+            if gap > 3 {
+                notch.notify(.init(tone: .bad, symbol: "mic.slash.fill", title: "Nichts aufgenommen", detail: "Das Mikrofon lieferte \(Int(gap)) s lang keinen Ton.", sticky: true))
+            }
+            return
+        }
+        store.update(id) { $0.duration = total; $0.status = .transcribing; $0.gap = gap > 3 ? gap : nil }
+        // Einfuegen in der Reihenfolge des Sprechens, nicht des Fertigwerdens.
+        let before = delivery
+        delivery = Task {
+            for job in jobs[id] ?? [] { await job.value }
+            jobs[id] = nil
+            // Was unterwegs gescheitert ist, bekommt einen zweiten Versuch, bevor es als Fehler gilt.
+            for seg in store.get(id)?.segments ?? [] where seg.text == nil { await transcribe(seg, of: id) }
+            settle(id)
+            await before?.value
+            var landed = false
+            if let rec = store.get(id), rec.status == .done { landed = await deliver(rec) }
+            pending.remove(id)
+            if landed {
+                arrived?.cancel()
+                arrived = Task { try? await Task.sleep(for: .seconds(1.3)); if !Task.isCancelled { arrived = nil; showActivity() } }
+            }
+            showActivity()
+        }
+    }
+
+    /// Alle Abschnitte sind durch: Endzustand festhalten und Fehler laut machen.
+    private func settle(_ id: String) {
+        guard let rec = store.get(id) else { return }
+        let missing = rec.segments.contains { $0.text == nil }
+        store.update(id) {
+            $0.status = missing ? .failed : rec.text.isEmpty ? .empty : .done
+            if !missing { $0.note = nil }
+        }
+        if missing {
+            notch.notify(.init(tone: .bad, symbol: "waveform.badge.exclamationmark", title: "Transkription fehlgeschlagen",
+                               detail: rec.text.isEmpty ? "Dein Audio ist gespeichert." : "Ein Teil fehlt. Dein Audio ist gespeichert.",
+                               sticky: true, action: ("Nochmal versuchen", { [weak self] in self?.regenerate(id) })))
+        } else if rec.text.isEmpty {
+            notch.notify(.init(tone: .warn, symbol: "ear.trianglebadge.exclamationmark", title: "Nichts gehört", detail: "Das Audio liegt im Verlauf."))
+        }
+    }
+
+    /// Fuegt dort ein, wo beim Fertigwerden die Tastatur ist.
+    /// ponytail: wer in den ein, zwei Sekunden danach das Fenster wechselt, bekommt den Text im neuen. Stoert das: Ziel beim Loslassen merken.
+    /// true = angekommen, dann genuegt der kleine Haken. Eine Karte gibt es nur, wenn etwas zu tun ist.
+    private func deliver(_ rec: Recording) async -> Bool {
+        var notice: NotchNotice
+        switch await Paster.deliver(rec.text) {
+        case .pasted:
+            guard rec.gap != nil else { return true }
+            notice = .init(tone: .good, symbol: "checkmark", title: "Eingefügt")
+        case .clipboard(let why):
+            notice = .init(tone: .warn, symbol: "doc.on.clipboard", title: "Hey, drück Command+V",
+                           detail: "Es wurde in dein Clipboard kopiert. \(why).", keys: ["⌘", "V"])
+        case .lost:
+            notice = .init(tone: .bad, symbol: "doc.on.clipboard", title: "Zwischenablage blockiert", detail: "Dein Text steht hier im Verlauf.", sticky: true)
+        }
+        if let gap = rec.gap {
+            notice.detail = [notice.detail, "Achtung: \(Int(gap)) s fehlen, da kam kein Ton an."].compactMap { $0 }.joined(separator: " ")
+            notice.sticky = true
+            if notice.tone != .bad { notice.tone = .warn }
+        }
+        notch.notify(notice)
+        return false
+    }
+
+    private func trouble(_ t: Recorder.Trouble) {
+        Log.write("Aufnahme: \(t)")
+        // Der Zustand haengt an der Anzeige selbst, nicht nur an einer Meldung, die man wegwischt.
+        switch t {
+        case .reconnecting, .noMic: live?.lost = true; showActivity()
+        case .reconnected: live?.lost = false; showActivity(); ["Mikrofon weg", "Mikrofon geht nicht"].forEach { notch.clearNotice($0) }
+        default: break
+        }
+        switch t {
+        case .reconnecting:
+            notch.notify(.init(tone: .bad, symbol: "mic.badge.xmark", title: "Mikrofon weg", detail: "Ich verbinde neu. Bisheriges ist gespeichert.", sticky: true))
+        case .reconnected:
+            notch.notify(.init(tone: .good, symbol: "mic.fill", title: "Mikrofon ist wieder da"))
+        case .noMic(let why):
+            notch.notify(.init(tone: .bad, symbol: "mic.slash.fill", title: "Mikrofon geht nicht", detail: why, sticky: true))
+        case .disk(let why):
+            notch.notify(.init(tone: .bad, symbol: "externaldrive.badge.xmark", title: "Speichern geht nicht", detail: "Ich halte den Ton im Speicher. Mach Platz frei. (\(why))", sticky: true))
+        case .mute:
+            notch.notify(.init(tone: .bad, symbol: "mic.slash.fill", title: "Ich höre nichts", detail: "Das Mikrofon liefert nur Stille.", sticky: true))
+        }
+    }
+
+    // MARK: Verlauf
+
+    private func copy(_ entry: Entry) {
+        switch entry {
+        case .clip(let clip): clips.copy(clip)
+        case .rec(let rec):
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(rec.text, forType: .string)
+            NSPasteboard.general.addTypes([ClipStore.mine], owner: nil)
+        }
+    }
+
+    /// Aus dem gespeicherten Audio neu transkribieren, mit laengeren Abschnitten (mehr Zusammenhang).
+    private func regenerate(_ id: String, note: String? = nil) {
+        guard let rec = store.get(id), !status.regenerating.contains(id), !pending.contains(id), live?.id != id else { return }
+        status.regenerating.insert(id)
+        showActivity()
+        Task {
+            defer { status.regenerating.remove(id); showActivity() }
+            // Laufendes Diktat hat Vorrang, besonders ohne Netz: das lokale Modell kann nur einen nach dem anderen.
+            while live != nil || !pending.isEmpty { try? await Task.sleep(for: .seconds(1)) }
+            let url = Paths.audio(id)
+            do {
+                // Nach einem Fehlschlag nur nachholen, was fehlt. Ausser die Abschnitte decken nicht das ganze Audio ab (Absturz).
+                let keep = rec.status == .failed && abs((rec.segments.last?.end ?? 0) - Wav.seconds(url)) < 0.1
+                var segs = keep ? rec.segments : try await Task.detached { try Segmenter.split(url, minSeconds: 30) }.value
+                let force = rec.status == .empty    // Der Nutzer sagt: da war etwas. Dann nicht wieder als Stille ueberspringen.
+                var failure: Error?
+                await withTaskGroup(of: (Int, Result<Transcript, Error>).self) { group in
+                    func take(_ n: Int, _ result: Result<Transcript, Error>) {
+                        switch result {
+                        case .success(let t): segs[n].text = t.text; segs[n].engine = t.engine.rawValue
+                        case .failure(let error): failure = error
+                        }
+                    }
+                    var running = 0
+                    for (i, seg) in segs.enumerated() where seg.text == nil {
+                        // Hoechstens vier zugleich (ohne Netz einer): an langsamer Leitung liefen sonst alle in die Zeitgrenze.
+                        while running >= (transcriber.online ? 4 : 1), let (n, r) = await group.next() { take(n, r); running -= 1 }
+                        while live != nil { try? await Task.sleep(for: .seconds(1)) }
+                        running += 1
+                        group.addTask { [transcriber] in
+                            do { return (i, .success(try await transcriber.transcribe(Wav.pcm(url, from: seg.start, to: seg.end), voiced: force ? max(seg.voiced, 0.3) : seg.voiced, sure: true))) }
+                            catch { return (i, .failure(error)) }
+                        }
+                    }
+                    for await (n, r) in group { take(n, r) }
+                }
+                if let failure {
+                    // Was da ist, bleibt; der naechste Versuch holt nur noch den Rest.
+                    if rec.status != .done { store.update(id) { $0.segments = segs } }
+                    throw failure
+                }
+                store.update(id) {
+                    $0.segments = segs; $0.duration = Wav.seconds(url)
+                    $0.status = $0.text.isEmpty ? .empty : .done
+                    $0.note = note
+                }
+                guard let fresh = store.get(id) else { return }
+                if fresh.text.isEmpty {
+                    notch.notify(.init(tone: .warn, symbol: "ear.trianglebadge.exclamationmark", title: "Nichts gehört", detail: "Das Audio liegt im Verlauf."))
+                } else if rec.status == .failed {
+                    copy(.rec(fresh))    // das Diktat kam nie im Feld an
+                    notch.notify(.init(tone: .warn, symbol: "doc.on.clipboard", title: "Hey, drück Command+V", detail: "Es wurde in dein Clipboard kopiert.", keys: ["⌘", "V"]))
+                } else {
+                    notch.notify(.init(tone: note == nil ? .good : .warn, symbol: note == nil ? "checkmark" : "arrow.counterclockwise",
+                                       title: note == nil ? "Neu erzeugt" : "Abgebrochene Aufnahme gerettet",
+                                       sticky: note != nil, action: ("Kopieren", { [weak self] in self?.copy(.rec(fresh)) })))
+                }
+            } catch {
+                Log.write("Neu erzeugen \(id): \(error.localizedDescription)")
+                store.update(id) {
+                    guard $0.status != .done else { return }    // der alte Text bleibt gueltig
+                    $0.status = .failed; $0.duration = Wav.seconds(url); $0.note = error.localizedDescription
+                }
+                notch.notify(.init(tone: .bad, symbol: "waveform.badge.exclamationmark", title: "Neu erzeugen fehlgeschlagen",
+                                   detail: "Dein Audio ist gespeichert.", sticky: true,
+                                   action: ("Nochmal versuchen", { [weak self] in self?.regenerate(id, note: note) })))
+            }
+        }
+    }
+
+    /// Nach Absturz oder Neustart: angefangene Aufnahmen fertig machen.
+    private func recover() {
+        for rec in store.items where rec.status == .recording || rec.status == .transcribing {
+            let url = Paths.audio(rec.id)
+            if rec.status == .recording {
+                notch.notify(.init(tone: .bad, symbol: "exclamationmark.octagon.fill", title: "Aufnahme abgebrochen", detail: "Bisheriges ist gespeichert. Drück Fn neu.", sticky: true))
+            }
+            guard Wav.seconds(url) >= 1.2 else { store.discard(rec.id); continue }
+            Wav.fixHeader(url)
+            store.update(rec.id) { $0.status = .transcribing }
+            regenerate(rec.id, note: "Nach Abbruch wiederhergestellt")
+        }
+    }
+
+    // MARK: Zustand
+
+    private func showActivity() {
+        if let live {
+            notch.setActivity(.init(tone: live.lost ? .bad : live.live ? .live : .neutral, lead: live.lost ? .symbol("mic.slash.fill") : .bars, since: live.since, badge: live.locked ? "lock.fill" : nil))
+        } else if !pending.isEmpty || !status.regenerating.isEmpty {
+            notch.setActivity(.init(tone: .neutral, lead: .spinner, label: status.runsLocal ? "lokal" : "Text"))
+        } else if arrived != nil {
+            notch.setActivity(.init(tone: .good, lead: .check))
+        } else {
+            notch.setActivity(nil)
+        }
+    }
+
+    private func currentHindrances() -> [Hindrance] {
+        // `check` meldet auch „WLAN da, OpenRouter nicht erreichbar“ als offline.
+        hindrances + (transcriber.online || hindrances.contains(.offline) ? [] : [.offline])
+    }
+
+    private func open(_ hurdle: Hurdle) -> (title: String, run: () -> Void)? {
+        hurdle.fix.map { fix in (fix.label, { [weak self] in self?.run(fix) }) }
+    }
+
+    private func run(_ fix: Hurdle.Fix) {
+        if fix == .model { return loadModel() }
+        Permissions.run(fix); refresh(deep: fix == .key, force: fix == .key, quiet: true)
+    }
+
+    /// Kopiertes merken nur, wer es einschaltet. Wer schon einen Verlauf hat, behaelt ihn.
+    private var remembersCopies: Bool {
+        get { UserDefaults.standard.object(forKey: "kopiertesMerken") as? Bool ?? !clips.items.isEmpty }
+        set { UserDefaults.standard.set(newValue, forKey: "kopiertesMerken") }
+    }
+
+    private func more() {
+        let menu = NSMenu()
+        for (title, action) in [("Zugang ändern …", #selector(changeAccess)), ("Problem melden …", #selector(reportProblem))] {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        let copies = menu.insertItem(withTitle: "Kopiertes merken", action: #selector(toggleCopies), keyEquivalent: "", at: 1)
+        copies.target = self; copies.state = remembersCopies ? .on : .off
+        if !Autostart.byScript {
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Diktat beenden", action: #selector(quit), keyEquivalent: "").target = self
+        }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    @objc private func toggleCopies() { remembersCopies.toggle(); remembersCopies ? clips.watch() : clips.stop() }
+    @objc private func quit() { exit(0) }
+    @objc private func changeAccess() { notch.close(); run(.key) }
+
+    @objc private func reportProblem() {
+        notch.close()
+        guard let text = Report.ask(hurdles: status.hurdles.map(\.title)) else { return }
+        guard Transcriber.invited else {
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+            return notch.notify(.init(tone: .good, symbol: "checkmark", title: "Bericht kopiert", detail: "Füg ihn in deine Meldung ein."))
+        }
+        Task {
+            do { notch.notify(.init(tone: .good, symbol: "checkmark", title: "Bericht gesendet", detail: "Nummer \(try await transcriber.report(text))")) }
+            catch {
+                Log.write("Bericht: \(error.localizedDescription)")
+                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+                notch.notify(.init(tone: .warn, symbol: "exclamationmark.triangle.fill", title: "Nicht gesendet, dafür kopiert", detail: error.localizedDescription))
+            }
+        }
+    }
+
+    /// Das lokale Modell, geprueft an seiner Pruefsumme. Danach gibt es auch ohne Netz Text.
+    private func loadModel() {
+        guard loading == nil else { return }
+        loading = "Lädt …"; apply(quiet: true)
+        Task {
+            do {
+                try await ModelLoader.load { [weak self] part in
+                    DispatchQueue.main.async { MainActor.assumeIsolated { self?.loading = "Lädt, \(Int(part * 100)) %"; self?.apply(quiet: true) } }
+                }
+                notch.notify(.init(tone: .good, symbol: "checkmark", title: "Lokales Modell ist da", detail: "Diktat geht jetzt auch ohne Netz."))
+            } catch {
+                Log.write("Modell laden: \(error.localizedDescription)")
+                notch.notify(.init(tone: .warn, symbol: "exclamationmark.triangle.fill", title: "Modell nicht geladen", detail: error.localizedDescription))
+            }
+            loading = nil; refresh(deep: true, force: true, quiet: true)
+        }
+    }
+
+    /// Rechte (billig) und auf Wunsch die Transkriptionswege pruefen. Warnt je Problem einmal, bis es weg ist.
+    private func refresh(deep: Bool, force: Bool = false, quiet: Bool = false) {
+        apply(quiet: quiet)
+        guard deep, force || Date().timeIntervalSince(checkedAt) > 600 else { return }
+        checkedAt = Date()
+        Task { hindrances = await transcriber.check(); apply(quiet: quiet) }
+    }
+
+    private func apply(quiet: Bool) {
+        let now = currentHindrances()
+        var all = Permissions.hurdles() + engineHurdles(now)
+        if fnMisses > 1 {
+            all.append(Hurdle(title: "Fn-Taste nicht verbunden", detail: "Schalte Diktat unter „Bedienungshilfen“ einmal aus und wieder ein.",
+                              fix: Permissions.accessPage, blocking: false))
+        }
+        for old in status.hurdles where !all.contains(where: { $0.title == old.title }) { notch.clearNotice(old.title) }
+        if all != status.hurdles { status.hurdles = all }
+        let runsLocal = now.contains(.offline) && Transcriber.canTranscribe(now)
+        if runsLocal != status.runsLocal { status.runsLocal = runsLocal }
+        warned.formIntersection(all.map(\.title))
+        guard !quiet, let new = all.first(where: { !warned.contains($0.title) }) else { return }
+        warned.formUnion(all.map(\.title))
+        notch.notify(.init(tone: new.blocking ? .bad : .warn, symbol: "exclamationmark.triangle.fill", title: new.title, detail: new.detail, sticky: true, action: open(new)))
+    }
+
+    private func engineHurdles(_ h: [Hindrance]) -> [Hurdle] {
+        let works = Transcriber.canTranscribe(h)
+        let fallback = works ? "Bis dahin läuft es lokal." : "Aufnahmen werden gespeichert. Den Text holst du danach mit „Nochmal versuchen“."
+        return h.compactMap { hindrance in
+            switch hindrance {
+            case .offline: return works ? nil : Hurdle(title: "Kein Netz und kein lokales Modell", detail: fallback, fix: nil, blocking: false)
+            case .noKey: return Hurdle(title: "Zugang fehlt", detail: fallback, fix: .key, blocking: false)
+            case .keyRejected: return Hurdle(title: "Zugang ungültig", detail: fallback, fix: .key, blocking: false)
+            case .noCredit where Transcriber.invited: return Hurdle(title: "Monatslimit erreicht", detail: fallback, fix: nil, blocking: false)
+            case .noCredit: return Hurdle(title: "OpenRouter-Guthaben leer", detail: fallback, fix: URL(string: "https://openrouter.ai/settings/credits").map(Hurdle.Fix.page), blocking: false)
+            case .noLocal: return Hurdle(title: "Lokales Modell fehlt", detail: loading ?? "Ohne Netz gibt es gerade keinen Text.", fix: loading == nil ? .model : nil, blocking: false)
+            }
+        }
+    }
+}

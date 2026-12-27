@@ -1,0 +1,4 @@
+.build/
+.whisper
+__pycache__
+dist/
