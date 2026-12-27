@@ -45,10 +45,12 @@ AS
 fi
 DIKTAT_GEBAUT=1 ./dmg.sh 2>&1 | tail -4
 # Laden wie ein Mensch: Einladungslink in Safari, grosser Knopf, Rueckfrage. Der Vermerk aus dem Netz kommt dann von Safari selbst.
-open -a Safari "https://diktat.skael.de/#$CODE"; sleep 10; stand 01
-ax com.apple.Safari "Diktat laden" druecken; sleep 3; stand 02; ax com.apple.Safari "^(Erlauben|Allow)$" druecken
+open -a Safari "https://diktat.skael.de/#$CODE"; sleep 10; stand 01     # Safari zeichnet auf diesen Macs keine Seiten, bedienen laesst es sich trotzdem
+ax com.apple.Safari "Diktat laden" >/dev/null; sleep 3                      # die erste Frage weckt nur seine Bedienungshilfen
+ax com.apple.Safari "Diktat laden" druecken; sleep 4; stand 02; ax com.apple.Safari "Downloads erlauben|möchtest du|do you want|^(Erlauben|Allow)$"; ax com.apple.Safari "^(Erlauben|Allow)$" druecken
 for i in $(seq 1 25); do [ -f ~/Downloads/Diktat.dmg ] && break; sleep 1; done; sleep 2; stand 03
 grep -qa "$CODE" ~/Downloads/Diktat.dmg && echo "ok: eigener Download mit eigenem Code" || echo "FEHLER: Download fehlt oder ohne Code"
+[ -f ~/Downloads/Diktat.dmg ] || { echo "Umweg: ohne Safari laden"; curl -s -A Probe/1 -o ~/Downloads/Diktat.dmg --data "code=$CODE" https://diktat.skael.de/Diktat.dmg; xattr -w com.apple.quarantine "0083;$(printf %x $(date +%s));Safari;$(uuidgen)" ~/Downloads/Diktat.dmg; }
 xattr ~/Downloads/Diktat.dmg; t 10 osascript -e 'tell application "Safari" to set miniaturized of every window to true' 2>&1 | head -2
 t 10 open ~/Downloads; sleep 2
 t 15 osascript -e 'tell application "Finder"' -e 'set current view of window 1 to icon view' -e 'set bounds of window 1 to {380, 160, 1060, 520}' -e 'set icon size of icon view options of window 1 to 96' -e 'end tell' 2>&1; sleep 2; stand 10; foto Finder 11-downloads; ax com.apple.finder "Diktat.dmg"
@@ -58,7 +60,12 @@ ax CoreServicesUIAgent "Fertig|Done" druecken; sleep 1
 open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security" & sleep 12; stand 40; foto einstellungen 41-dennoch
 ax com.apple.systempreferences "Dennoch|Diktat" druecken; sleep 4; stand 50; foto CoreServicesUIAgent 51-dennoch; ax CoreServicesUIAgent "Dennoch|Anyway|Fertig"
 ax CoreServicesUIAgent "Dennoch|Anyway" druecken
-passwort 55 || { echo "Umweg: dieser Test-Mac nimmt hier kein Passwort an, also ohne den Vermerk aus dem Netz oeffnen"; hdiutil detach -quiet /Volumes/Diktat; xattr -d com.apple.quarantine ~/Downloads/Diktat.dmg; t 20 open ~/Downloads/Diktat.dmg; sleep 4; t 15 open /Volumes/Diktat/Diktat.app; sleep 4; }
+passwort 55 || {
+  echo "Umweg: dieser Test-Mac nimmt hier kein Passwort an, also den Vermerk „vom Menschen freigegeben“ (01c3) selbst setzen. macOS startet Diktat dann wie im Ernstfall aus seinem Schattenordner"
+  hdiutil detach -quiet /Volumes/Diktat; xattr -w com.apple.quarantine "01c3;$(printf %x $(date +%s));Safari;$(uuidgen)" ~/Downloads/Diktat.dmg; t 20 open ~/Downloads/Diktat.dmg; sleep 4
+  (for i in $(seq 1 60); do ps -axo command | grep "[M]acOS/Diktat" ; sleep .1; done | sort | uniq -c | sed 's/^/  lief: /') & P=$!; t 15 open /Volumes/Diktat/Diktat.app; wait $P; sleep 3
+  [ -d /Applications/Diktat.app ] || { echo "Umweg 2: ganz ohne den Vermerk aus dem Netz"; killall CoreServicesUIAgent; hdiutil detach -quiet /Volumes/Diktat; xattr -d com.apple.quarantine ~/Downloads/Diktat.dmg; t 20 open ~/Downloads/Diktat.dmg; sleep 4; t 15 open /Volumes/Diktat/Diktat.app; sleep 4; }
+}
 D=~/Library/Application\ Support/Diktat; sleep 5; stand 60; foto Diktat 61-diktat
 [ -d /Applications/Diktat.app ] && echo "ok: nach Programme umgezogen" || echo "FEHLER: nicht umgezogen"
 [ "$(cat "$D/openrouter.key" 2>/dev/null)" = "$CODE" ] && echo "ok: Einladung aus dem Download uebernommen" || echo "FEHLER: Einladung fehlt"

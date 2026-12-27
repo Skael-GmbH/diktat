@@ -31,7 +31,7 @@
   .big { appearance: none; border: 0; font: inherit; font-size: 23px; font-weight: 650; letter-spacing: -.015em; width: 100%; min-height: 84px; padding: 0 28px; margin-top: 34px; border-radius: 22px; background: #fff; color: #000; display: flex; align-items: center; justify-content: center; gap: 14px; cursor: pointer; text-decoration: none; transition: background .15s, transform .12s }
   .big svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
   .big:hover { background: #e2e2e6 } .big:active { transform: scale(.985) }
-  .under { color: var(--soft); font-size: 15px; margin-top: 14px }
+  .under { color: var(--soft); font-size: 15px; margin-top: 14px } .under b { color: #fff }
   .go { appearance: none; border: 0; font: inherit; font-weight: 600; display: inline-block; margin-top: 18px; padding: 12px 22px; border-radius: 99px; background: #242427; color: #fff; text-decoration: none; cursor: pointer; transition: background .15s }
   .go:hover { background: #333338 }
   .note { border-radius: 18px; background: #1b1b1d; padding: 20px 22px; margin-top: 28px }
@@ -177,6 +177,7 @@ if (location.hash === "#anmelden") {
   else { $("back").hidden = true; $("hello").textContent = "Öffne deinen Einladungslink"; $("how").textContent = "Dieser Browser kennt deine Einladung noch nicht. Öffne hier einmal deinen persönlichen Link, dann klick in Diktat noch einmal auf „Im Browser anmelden“." }
 }
 
+if (/^((?!Chrom|Firefox|Edg).)*Safari/.test(navigator.userAgent)) $("under").insertAdjacentHTML("beforeend", " Fragt Safari nach, klick auf <b>„Erlauben“</b>.");
 $("get").addEventListener("submit", () => { $("load").textContent = "Wird geladen …"; setTimeout(() => { $("load").textContent = "Noch einmal laden"; $("steps").scrollIntoView() }, 900) });
 
 if (phone) {
