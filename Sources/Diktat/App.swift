@@ -28,7 +28,7 @@ final class App: NSObject, NSApplicationDelegate {
     private var axWait: Timer?
     private var arrived: Task<Void, Never>?                   // solange steht der gruene Haken
     private var fnMisses = 0                                  // Freigabe da, Taste trotzdem nicht erreichbar
-    private let hourly = NSBackgroundActivityScheduler(identifier: "de.skael.diktat.pruefung")
+    private var hourly: Timer?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         store.load()
@@ -81,10 +81,11 @@ final class App: NSObject, NSApplicationDelegate {
                                      sticky: true, action: ("Laden", { NSWorkspace.shared.open(Updater.page) })))
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in MainActor.assumeIsolated { self?.updater.check() } }
-        hourly.repeats = true; hourly.interval = 3600; hourly.tolerance = 900
-        hourly.schedule { [weak self] done in
-            Task { @MainActor in self?.refresh(deep: true, force: true); self?.clips.prune(); self?.updater.check(); self?.fetchModel(); done(.finished) }
+        // Kein NSBackgroundActivityScheduler: der wartet im Akkubetrieb aufs Ladegeraet, und Updates kaemen dort nie an.
+        hourly = .scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh(deep: true, force: true); self?.clips.prune(); self?.updater.check(); self?.fetchModel() }
         }
+        hourly?.tolerance = 600
         Log.write("gestartet, \(store.items.count) Aufnahmen")
     }
 
