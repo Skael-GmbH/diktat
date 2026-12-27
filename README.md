@@ -12,7 +12,7 @@ Ab macOS 14, Apple-Chip.
 
 ## Installieren
 
-**Fertige App:** [Diktat.dmg](https://github.com/Skael-GmbH/diktat/releases/latest/download/Diktat.dmg) laden, Diktat in „Programme“ ziehen, dort öffnen. Sie aktualisiert sich selbst: Einmal je Stunde fragt sie GitHub nach einer neuen Version, nimmt sie nur mit unserer Signatur an und startet neu, wenn gerade niemand am Mac sitzt.
+**Fertige App:** [Diktat.dmg](https://github.com/Skael-GmbH/diktat/releases/latest/download/Diktat.dmg) laden, öffnen und auf Diktat doppelklicken. Es zieht selbst in „Programme“ um und führt dich durch den Rest. Es aktualisiert sich selbst: Einmal je Stunde fragt es GitHub nach einer neuen Version, nimmt sie nur mit unserer Signatur an und startet neu, wenn gerade niemand am Mac sitzt.
 
 **Selbst bauen** (ohne automatische Updates):
 
@@ -22,13 +22,15 @@ git clone https://github.com/Skael-GmbH/diktat && cd diktat
 ./install.sh
 ```
 
-Danach fragt macOS nach Mikrofon und Bedienungshilfen, und Diktat nach deinem Zugang.
+Ein Fenster führt durch Zugang, Mikrofon und Fn-Taste und springt von selbst weiter. Für die Fn-Taste ziehst du das Diktat-Symbol in die Liste „Bedienungshilfen“. Unter macOS 27.3 heißt sie „Umgehen von Schutzfunktionen für System und Apps“, und Apple zeigt vor der Freigabe fünf Warnungen, wie bei jeder App, die Text in andere Apps einsetzt.
+
+**Fn gehört schon einer anderen App?** Diktat stellt das Emoji-Fenster beim Einrichten ab (Emojis: ⌃ ⌘ Leertaste). Fängt eine andere App die Taste ab, holt es sie zurück. Nimmt eine zweite Diktier-App gleichzeitig auf, sagt es dir, welche.
 
 ## Zugang: zwei Wege
 
 **Eigener OpenRouter-Schlüssel.** Unter [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) anlegen und in der App eingeben. Eine Stunde Sprache kostet etwa 0,27 $. Setz dort am besten gleich ein Limit.
 
-**Einladungscode.** Jemand betreibt den Server aus [`server/`](server/) und zahlt für dich. Du bekommst einen Code, der mit `dk_` beginnt.
+**Einladungscode.** Jemand betreibt den Server aus [`server/`](server/) und zahlt für dich. Du bekommst einen persönlichen Link. Dort lädst du Diktat und verbindest es mit einem Klick.
 
 ## Selbst einladen
 
@@ -39,7 +41,7 @@ mkdir -p ~/.diktat-server/{geheim,daten} && chmod -R 700 ~/.diktat-server
 # geheim/openrouter: dein OpenRouter-Schlüssel, geheim/tunnel: Token eines Cloudflare-Tunnels auf http://web:8080
 printf 'DIKTAT_ORDNER=%s\nDIKTAT_UID=%s\n' ~/.diktat-server "$(id -u)" > ~/.diktat-server/env
 docker compose --env-file ~/.diktat-server/env -f server/compose.yml up -d
-docker exec diktat-web-1 python -I /server.py neu "Mama" 3     # Code mit 3 $ im Monat
+docker exec diktat-web-1 python -I /server.py neu "Mama" 3     # Code und Link, 3 $ im Monat
 docker exec diktat-web-1 python -I /server.py liste
 ```
 

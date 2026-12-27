@@ -1,11 +1,15 @@
 import AppKit
+import Carbon.HIToolbox
 import DiktatCore
 
 /// Hoert global auf die Fn-Taste. Braucht die Freigabe "Bedienungshilfen".
 final class FnMonitor {
     var onAction: ((FnGesture.Action) -> Void)?
+    var onStolen: (() -> Void)?        // ein anderes Programm hat Fn verschluckt, bevor sie hier ankam
     private var gesture = FnGesture()
     private var tap: CFMachPort?
+    private var witness: CFMachPort?   // liest Fn eine Ebene frueher mit, dort kommt niemand zuvor
+    private var lastDown = 0.0
     private var keys: CFMachPort?      // alle Tasten, aber nur rund um ein Diktat eingeschaltet: sonst liefe jeder Anschlag hier durch
     private var quiet: DispatchWorkItem?
     private var ateEnter = false, sawGlobe = false
@@ -22,17 +26,38 @@ final class FnMonitor {
         if let tap { CGEvent.tapEnable(tap: tap, enable: true); return running }
         guard let port = listen([.flagsChanged]) else { return false }
         tap = port
+        witness = listen([.flagsChanged], early: true)
         keys = listen([.keyDown, .keyUp])
         CGEvent.tapEnable(tap: port, enable: true)
         if let keys { CGEvent.tapEnable(tap: keys, enable: false) }
         return true
     }
 
-    private func listen(_ types: [CGEventType]) -> CFMachPort? {
+    /// Wer zuletzt kommt, steht vorn: neu anlegen holt Fn von einem Programm zurueck, das nach uns gestartet ist.
+    func reclaim() {
+        guard let old = tap, let port = listen([.flagsChanged]) else { return }
+        tap = port
+        CFMachPortInvalidate(old)
+    }
+
+    private func saw(_ event: CGEvent) {
+        guard event.getIntegerValueField(.keyboardEventKeycode) == fnKey, event.flags.contains(.maskSecondaryFn) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            // Welche Ebene sich zuerst meldet, steht unter Last nicht fest, darum die Zeit. In Passwortfeldern haelt macOS selbst Tasten zurueck.
+            guard let self, self.now - self.lastDown > 0.6, self.gesture.state == .idle, self.tap != nil, !IsSecureEventInputEnabled() else { return }
+            self.reclaim(); self.onStolen?()
+        }
+    }
+
+    private func listen(_ types: [CGEventType], early: Bool = false) -> CFMachPort? {
         guard let port = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+            tap: early ? .cghidEventTap : .cgSessionEventTap, place: .headInsertEventTap, options: early ? .listenOnly : .defaultTap,
             eventsOfInterest: types.reduce(0) { $0 | CGEventMask(1) << $1.rawValue },
-            callback: { _, type, event, info in
+            callback: early ? { _, type, event, info in
+                let me = Unmanaged<FnMonitor>.fromOpaque(info!).takeUnretainedValue()
+                if type == .flagsChanged { me.saw(event) } else if let port = me.witness { CGEvent.tapEnable(tap: port, enable: true) }
+                return Unmanaged.passUnretained(event)
+            } : { _, type, event, info in
                 let me = Unmanaged<FnMonitor>.fromOpaque(info!).takeUnretainedValue()
                 return me.handle(type, event) ? nil : Unmanaged.passUnretained(event)
             }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return nil }
@@ -61,8 +86,8 @@ final class FnMonitor {
     func stop() {
         if gesture.state != .idle { onAction?(.stop) }    // sonst liefe die Aufnahme ohne Taste endlos weiter
         quiet?.cancel(); quiet = nil; ateEnter = false
-        for port in [tap, keys] { if let port { CFMachPortInvalidate(port) } }
-        tap = nil; keys = nil; poll?.invalidate(); poll = nil; gesture.reset()
+        for port in [tap, keys, witness] { if let port { CFMachPortInvalidate(port) } }
+        tap = nil; keys = nil; witness = nil; poll?.invalidate(); poll = nil; gesture.reset()
     }
 
     /// true = Ereignis verschlucken, damit macOS nicht Emoji-Fenster oder Tastaturwechsel oeffnet.
@@ -98,6 +123,7 @@ final class FnMonitor {
     private var pressed: Bool { CGEventSource.flagsState(.hidSystemState).contains(.maskSecondaryFn) }
 
     private func down() {
+        lastDown = now
         // Vor `emit` lesen: Dauert der Start, kann Fn danach schon wieder los sein.
         sawDown = pressed
         let action = gesture.down(now)

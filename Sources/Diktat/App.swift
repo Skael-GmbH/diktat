@@ -14,6 +14,7 @@ final class App: NSObject, NSApplicationDelegate {
     private let notch = NotchController()
     private let fn = FnMonitor()
     private let updater = Updater()
+    private let setup = Setup()
 
     private struct Live { let id: String; let recorder: Recorder; var locked = false; var live = false; var lost = false; var free = false
                           let since = Date(); let keys = App.keysPressed(); let awake: NSObjectProtocol }
@@ -41,15 +42,23 @@ final class App: NSObject, NSApplicationDelegate {
             close: { [weak self] in self?.notch.close() }))
         clips.onTrouble = { Log.write("Zwischenablage-Verlauf: \($0)") }
         if remembersCopies { clips.watch() }
-        Autostart.ensure()
         notch.onOpenChange = { [weak self] open in if open { self?.refresh(deep: true) } }
         fn.onAction = { [weak self] action in self?.handle(action) }
         transcriber.onOnlineChange = { [weak self] _ in
             self?.refresh(deep: true, force: true)
         }
         connectFn()
-        AccessGuide.shared.watch()
-        Permissions.request { [weak self] in self?.refresh(deep: true, force: true) }   // kommt sofort, wenn schon entschieden
+        setup.check = { [weak self] in await self?.transcriber.check() ?? [] }
+        setup.onFinish = { [weak self] in self?.settled() }
+        setup.connect = { [weak self] in
+            guard let self else { return false }
+            if !fn.running { connectFn() }
+            return fn.running
+        }
+        fn.onStolen = { [weak self] in self?.stolen() }
+        if Setup.missing == .say { Setup.done = true }    // schon alles da, etwa nach einem Update
+        // Eine entzogene Freigabe fuehrt durch dasselbe Fenster. Fehlt nur der Zugang, genuegt spaeter der Hinweis.
+        if Setup.done, [.say, .access].contains(Setup.missing) { settled() } else { setup.show() }
         recover()
 
         // Nur Ereignisse, kein Dauertakt: aufwachen, Freigabe geaendert, einmal je Stunde.
@@ -58,7 +67,10 @@ final class App: NSObject, NSApplicationDelegate {
         }
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
             // Die Meldung kommt kurz vor dem neuen Zustand.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { self?.connectFn(); self?.refresh(deep: false) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated {
+                Permissions.listChanged = !AccessGuide.shared.resetting
+                self?.connectFn(); self?.refresh(deep: false)
+            } }
         }
         updater.isQuiet = { [weak self] in
             guard let self, live == nil, pending.isEmpty, status.regenerating.isEmpty, loading == nil, NSApp.modalWindow == nil else { return false }
@@ -71,19 +83,56 @@ final class App: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in MainActor.assumeIsolated { self?.updater.check() } }
         hourly.repeats = true; hourly.interval = 3600; hourly.tolerance = 900
         hourly.schedule { [weak self] done in
-            Task { @MainActor in self?.refresh(deep: true, force: true); self?.clips.prune(); self?.updater.check(); done(.finished) }
+            Task { @MainActor in self?.refresh(deep: true, force: true); self?.clips.prune(); self?.updater.check(); self?.fetchModel(); done(.finished) }
         }
         Log.write("gestartet, \(store.items.count) Aufnahmen")
+    }
+
+    /// Eingerichtet: ab jetzt als Dienst, und fuer unterwegs ohne Netz kommt das lokale Modell nach.
+    private func settled() {
+        Autostart.ensure()
+        warned.insert("Lokales Modell fehlt")
+        refresh(deep: true, force: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in MainActor.assumeIsolated { self?.fetchModel() } }
+    }
+
+    private func fetchModel() {
+        guard Setup.done, !Transcriber.hasLocal, !transcriber.metered, transcriber.online,
+              (try? Paths.base.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0 > 10_000_000_000 else { return }
+        loadModel(quiet: true)
+    }
+
+    /// Doppelklick auf die laufende App: weiter einrichten, sonst gibt es nichts zu zeigen ausser der Notch.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if Setup.done { notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat läuft", detail: "Halt Fn und sprich. Alles Weitere liegt hier oben in der Notch.")) } else { setup.show() }
+        return false
+    }
+
+    /// diktat://einladung/dk_… von der Einladungsseite. Ein vorhandener Zugang wird nie still ersetzt: den Link kann jede Webseite aufrufen.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first, url.host == "einladung", url.lastPathComponent.hasPrefix("dk_") else { return }
+        if Transcriber.access != "keiner", !Transcriber.uses(url.lastPathComponent) {
+            let alert = NSAlert()
+            alert.messageText = "Einladung übernehmen?"; alert.informativeText = "Dein bisheriger Zugang wird dadurch ersetzt."
+            alert.addButton(withTitle: "Übernehmen"); alert.addButton(withTitle: "Abbrechen")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        setup.take(url.lastPathComponent)
+        if !Setup.done { return setup.show() }
+        refresh(deep: true, force: true)
+        notch.notify(.init(tone: .good, symbol: "checkmark", title: "Einladung übernommen"))
     }
 
     // MARK: Fn
 
     private func connectFn() {
-        if AXIsProcessTrusted() {
+        if Permissions.trusted {
             if fn.start() {
                 guard axWait != nil else { return }
                 axWait?.invalidate(); axWait = nil; fnMisses = 0
                 Log.write("Freigabe da, Fn-Taste verbunden")
+                guard !setup.isOpen else { return }
                 return notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat ist bereit", detail: "Halt Fn und sprich."))
             }
             fnMisses += 1
@@ -92,7 +141,7 @@ final class App: NSObject, NSApplicationDelegate {
         guard axWait == nil else { return }
         axWait = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, AXIsProcessTrusted() else { return }
+                guard let self, Permissions.trusted else { return }
                 self.connectFn(); self.refresh(deep: false)
             }
         }
@@ -107,10 +156,46 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
 
+    // MARK: Wer noch auf Fn hoert
+
+    private var rival: (app: NSRunningApplication?, steals: Bool)?    // bewiesen, nicht vermutet
+    private var suspect: NSRunningApplication?
+    private var thefts = 0
+
+    /// Fn wurde gedrueckt und kam hier nicht an. Der Monitor hat sie sich da schon zurueckgeholt; erst wenn das nicht haelt (zweimal ohne ein Diktat dazwischen), wird es ein Hinweis.
+    private func stolen() {
+        thefts += 1
+        let who = Rivals.swallowing()
+        Log.write("Fn kam nicht an, zurueckgeholt (\(thefts)). Tasten faengt auch ab: \(who.compactMap(\.bundleIdentifier).joined(separator: ", "))")
+        if thefts == 1 { return notch.notify(.init(tone: .good, symbol: "keyboard", title: "Fn zurückgeholt", detail: "Eine andere App hatte die Taste abgefangen. Halt sie noch einmal.")) }
+        rival = (who.count == 1 ? who[0] : nil, true)
+        apply(quiet: false)
+    }
+
+    /// Oeffnet jemand das Mikrofon mit uns und schliesst es mit uns, haengt er an derselben Taste. Erst beim zweiten Mal gilt es als bewiesen.
+    private func watchRivals(_ id: String) {
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard live?.id == id else { return }
+            var with = await Rivals.recording()
+            with.remove(getpid())
+            while live?.id == id, !with.isEmpty { try? await Task.sleep(for: .seconds(1)) }
+            if !with.isEmpty { try? await Task.sleep(for: .seconds(1.5)); if live != nil { return }; with.subtract(await Rivals.recording()) }
+            let app = with.lazy.compactMap { Rivals.owner($0) }.first
+            defer { suspect = app }
+            guard let app else { if rival?.steals == false { rival = nil; apply(quiet: true) }; return }
+            Log.write("Nimmt mit auf: \(app.bundleIdentifier ?? "?")")
+            guard app == suspect else { return fn.reclaim() }    // vielleicht reicht es, wieder vorn zu stehen
+            rival = (app, false)
+            apply(quiet: false)
+        }
+    }
+
     // MARK: Aufnahme
 
     private func start() {
         guard live == nil else { return }
+        thefts = 0; if rival?.steals == true { rival = nil }    // die Taste kommt an
         refresh(deep: false, quiet: true)
         if let hurdle = status.hurdles.first(where: \.blocking) {
             if hurdle.fix == nil { Permissions.request { [weak self] in self?.refresh(deep: false) } }
@@ -130,6 +215,7 @@ final class App: NSObject, NSApplicationDelegate {
             live = Live(id: rec.id, recorder: recorder,
                         awake: ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Aufnahme"))
             Paster.prepare()
+            watchRivals(rec.id)
             showActivity()
             apply(quiet: false)
             // Warnen, bevor jemand zehn Minuten umsonst spricht.
@@ -385,6 +471,7 @@ final class App: NSObject, NSApplicationDelegate {
     // MARK: Zustand
 
     private func showActivity() {
+        setup.speaking = live != nil; setup.working = !pending.isEmpty
         if let live {
             notch.setActivity(.init(tone: live.lost ? .bad : live.live ? .live : .neutral, lead: live.lost ? .symbol("mic.slash.fill") : .bars, since: live.since, badge: live.locked ? "lock.fill" : nil))
         } else if !pending.isEmpty || !status.regenerating.isEmpty {
@@ -408,6 +495,7 @@ final class App: NSObject, NSApplicationDelegate {
     private func run(_ fix: Hurdle.Fix) {
         if fix == .model { return loadModel() }
         Permissions.run(fix); refresh(deep: fix == .key, force: fix == .key, quiet: true)
+        if case .quit = fix { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in MainActor.assumeIsolated { self?.apply(quiet: true) } } }
     }
 
     /// Kopiertes merken nur, wer es einschaltet. Wer schon einen Verlauf hat, behaelt ihn.
@@ -453,7 +541,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     /// Das lokale Modell, geprueft an seiner Pruefsumme. Danach gibt es auch ohne Netz Text.
-    private func loadModel() {
+    private func loadModel(quiet: Bool = false) {
         guard loading == nil else { return }
         loading = "Lädt …"; apply(quiet: true)
         Task {
@@ -461,10 +549,10 @@ final class App: NSObject, NSApplicationDelegate {
                 try await ModelLoader.load { [weak self] part in
                     DispatchQueue.main.async { MainActor.assumeIsolated { self?.loading = "Lädt, \(Int(part * 100)) %"; self?.apply(quiet: true) } }
                 }
-                notch.notify(.init(tone: .good, symbol: "checkmark", title: "Lokales Modell ist da", detail: "Diktat geht jetzt auch ohne Netz."))
+                if !quiet { notch.notify(.init(tone: .good, symbol: "checkmark", title: "Lokales Modell ist da", detail: "Diktat geht jetzt auch ohne Netz.")) }
             } catch {
                 Log.write("Modell laden: \(error.localizedDescription)")
-                notch.notify(.init(tone: .warn, symbol: "exclamationmark.triangle.fill", title: "Modell nicht geladen", detail: error.localizedDescription))
+                if !quiet { notch.notify(.init(tone: .warn, symbol: "exclamationmark.triangle.fill", title: "Modell nicht geladen", detail: error.localizedDescription)) }
             }
             loading = nil; refresh(deep: true, force: true, quiet: true)
         }
@@ -482,15 +570,22 @@ final class App: NSObject, NSApplicationDelegate {
         let now = currentHindrances()
         var all = Permissions.hurdles() + engineHurdles(now)
         if fnMisses > 1 {
-            all.append(Hurdle(title: "Fn-Taste nicht verbunden", detail: "Schalte Diktat unter „Bedienungshilfen“ einmal aus und wieder ein.",
+            all.append(Hurdle(title: "Fn-Taste nicht verbunden", detail: AccessGuide.viaPicker ? "Gib Diktat in der Liste für alle Apps frei, nicht nur für einzelne." : "Schalte Diktat unter „\(AccessGuide.listName)“ einmal aus und wieder ein.",
                               fix: Permissions.accessPage, blocking: false))
+        }
+        if rival?.app?.isTerminated == true { rival = nil }
+        if let rival {
+            let name = rival.app?.localizedName
+            all.append(Hurdle(title: "\(name ?? "Eine andere App") \(rival.steals ? "nimmt Diktat die Fn-Taste weg" : "nimmt mit auf")",
+                              detail: "Sie hört auch auf Fn. Stell dort eine andere Taste ein\(name == nil ? "" : " oder beende sie").",
+                              fix: name.flatMap { name in rival.app.map { .quit($0.processIdentifier, name) } }, blocking: false))
         }
         for old in status.hurdles where !all.contains(where: { $0.title == old.title }) { notch.clearNotice(old.title) }
         if all != status.hurdles { status.hurdles = all }
         let runsLocal = now.contains(.offline) && Transcriber.canTranscribe(now)
         if runsLocal != status.runsLocal { status.runsLocal = runsLocal }
         warned.formIntersection(all.map(\.title))
-        guard !quiet, let new = all.first(where: { !warned.contains($0.title) }) else { return }
+        guard !quiet, !setup.isOpen, let new = all.first(where: { !warned.contains($0.title) }) else { return }
         warned.formUnion(all.map(\.title))
         notch.notify(.init(tone: new.blocking ? .bad : .warn, symbol: "exclamationmark.triangle.fill", title: new.title, detail: new.detail, sticky: true, action: open(new)))
     }

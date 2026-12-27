@@ -1,14 +1,17 @@
 import AppKit
 import ClipKit
 import DiktatCore
+import SwiftUI
 
 /// `Diktat --test` prueft die Logik, `Diktat --probe datei.wav [tempo]` spielt eine Datei durch Aufnahme, Schnitt und Transkription.
 /// `Diktat --annehmen Diktat.app` sagt, ob die laufende Version dieses Update einspielen wuerde.
 enum SelfTest {
     static func run(_ args: [String]) -> Never {
         switch args[0] {
-        case "--test": gestures(); segments(); voice(); MainActor.assumeIsolated { history() }; print("ok"); exit(0)
+        case "--test": steps(); gestures(); segments(); voice(); MainActor.assumeIsolated { history() }; print("ok"); exit(0)
         case "--probe": probe(args)
+        case "--bild" where args.count == 2: MainActor.assumeIsolated { pictures(URL(fileURLWithPath: args[1])) }; exit(0)
+        case "--dieb" where args.count == 2: MainActor.assumeIsolated { thief(URL(fileURLWithPath: args[1])) }
         case "--annehmen" where args.count == 2:
             do { try Updater.verify(URL(fileURLWithPath: args[1])); print("ja"); exit(0) } catch { print("nein: \(error.localizedDescription)"); exit(1) }
         default: print("--test | --probe datei.wav [tempo]"); exit(2)
@@ -26,6 +29,68 @@ enum SelfTest {
             if step.0 == "u", step.1 + FnGesture.gap < next, let a = g.tick(step.1 + FnGesture.gap) { out.append(a) }
         }
         return out
+    }
+
+    /// Jeder Schritt der Einrichtung als Bild, zum Ansehen nach einer Aenderung.
+    @MainActor static func pictures(_ dir: URL) {
+        _ = NSApplication.shared
+        let views: [(String, NSView)] = [
+            ("1-zugang", Setup.picture(.access, denied: false, problem: nil, speaking: false, text: "")),
+            ("2-zugang-falsch", Setup.picture(.access, denied: false, problem: "Dieser Zugang gilt nicht mehr. Frag nach einem neuen.", speaking: false, text: "")),
+            ("3-mikrofon", Setup.picture(.microphone, denied: false, problem: nil, speaking: false, text: "")),
+            ("4-mikrofon-gesperrt", Setup.picture(.microphone, denied: true, problem: nil, speaking: false, text: "")),
+            ("5-fn", Setup.picture(.fn, denied: false, problem: nil, speaking: false, text: "")),
+            ("6-probieren", Setup.picture(.say, denied: false, problem: nil, speaking: false, text: "")),
+            ("7-spricht", Setup.picture(.say, denied: false, problem: nil, speaking: true, text: "")),
+            ("8-fertig", Setup.picture(.say, denied: false, problem: nil, speaking: false, text: "Hey, ich bin in zehn Minuten da. Bestell mir schon mal einen Kaffee und such uns einen Platz am Fenster.")),
+        ]
+        let someone = NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular }
+        let extra: [(String, NSView)] = [
+            ("9-zweite-app", Setup.picture(.say, denied: false, problem: nil, speaking: false, text: "", rival: someone)),
+            ("karte-ziehen", NSHostingView(rootView: AccessCard(viaPicker: false) {})), ("karte-ab-27.3", NSHostingView(rootView: AccessCard(viaPicker: true) {})),
+        ]
+        for (name, view) in views + extra {
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: name.hasPrefix("karte") ? view.fittingSize : SetupView.size), styleMask: .borderless, backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .darkAqua); window.contentView = view
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
+        }
+    }
+
+    /// Ein zweites Programm stiehlt Fn: merkt Diktat es, und holt es sie zurueck? Braucht die Freigabe, darum aus dem signierten
+    /// Paket starten: `open -n -g -W dist/Diktat.app --args --dieb /tmp/dieb.txt`. Drueckt Fn nur zum Schein.
+    @MainActor static func thief(_ out: URL) -> Never {
+        nonisolated(unsafe) var stolen = 0, started = 0, taken = 0
+        let fn = FnMonitor()
+        fn.onStolen = { stolen += 1 }; fn.onAction = { if $0 == .start { started += 1 } }
+        let ready = fn.start()
+        let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: 1 << CGEventMask(CGEventType.flagsChanged.rawValue),
+                                     callback: { _, _, event, info in
+                                         guard event.getIntegerValueField(.keyboardEventKeycode) == 63 else { return Unmanaged.passUnretained(event) }
+                                         info!.assumingMemoryBound(to: Int.self).pointee += 1; return nil
+                                     }, userInfo: withUnsafeMutablePointer(to: &taken) { UnsafeMutableRawPointer($0) })
+        if let port { CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes) }
+        func press() {
+            for flags in [CGEventFlags.maskSecondaryFn, []] {
+                let e = CGEvent(keyboardEventSource: nil, virtualKey: 63, keyDown: flags != []); e?.type = .flagsChanged; e?.flags = flags; e?.post(tap: .cghidEventTap)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        }
+        press(); let first = (stolen, started, taken)
+        press(); let second = (stolen, started, taken)
+        let ok = ready && Permissions.trusted && port != nil && first == (1, 0, 2) && second == (1, 1, 2)
+        try? "\(ok ? "ok" : "FEHLER"): verbunden \(ready), stille Abfrage \(CGPreflightPostEventAccess()), gestohlen/gestartet/beim Dieb \(first) dann \(second)\nfaengt sonst ab: \(Rivals.swallowing().compactMap(\.localizedName)), diktiert auch: \(Rivals.dictating()?.localizedName ?? "niemand")\n".write(to: out, atomically: true, encoding: .utf8)
+        fn.stop(); exit(ok ? 0 : 1)
+    }
+
+    static func steps() {
+        precondition(Setup.next(access: false, microphone: true, trusted: true) == .access)
+        precondition(Setup.next(access: true, microphone: false, trusted: true) == .microphone)
+        precondition(Setup.next(access: true, microphone: true, trusted: false) == .fn)
+        precondition(Setup.next(access: true, microphone: true, trusted: true) == .say)
     }
 
     private static func gestures() {

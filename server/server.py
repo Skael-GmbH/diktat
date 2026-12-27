@@ -4,7 +4,7 @@ Der Schluessel liegt nur hier in einer Datei. Nutzer bekommen einen eigenen Einl
 anderes kann als dieses eine Modell. Ton und Text werden weder gespeichert noch protokolliert. Gespeichert werden nur
 Verbrauch und Fehlerberichte, die jemand selbst abschickt.
 
-    server.py neu "Mama" 3        Code mit 3 $ im Monat anlegen (wird nur dieses eine Mal gezeigt)
+    server.py neu "Mama" 3        Einladung mit 3 $ im Monat: Code und Link (werden nur dieses eine Mal gezeigt)
     server.py liste               wer hat wie viel verbraucht
     server.py sperren "Mama"      Code sofort ungueltig machen
     server.py berichte            die letzten Fehlerberichte
@@ -17,6 +17,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 UPSTREAM = os.environ.get("DIKTAT_UPSTREAM", "https://openrouter.ai/api/v1/audio/transcriptions")
 KEY_FILE = os.environ.get("DIKTAT_SCHLUESSEL", "/run/secrets/openrouter")
 DB = os.environ.get("DIKTAT_DB", "/daten/diktat.db")
+HOME = os.environ.get("DIKTAT_ADRESSE", "https://diktat.skael.de")
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "einladung.html"), "rb") as f: PAGE = f.read()
+SCRIPT = base64.b64encode(hashlib.sha256(re.search(rb"<script>(.*?)</script>", PAGE, re.S)[1]).digest()).decode()
+PAGE_RULES = f"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{SCRIPT}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 MODEL = "openai/gpt-transcribe"
 REPORT = 400_000             # Bytes je Fehlerbericht, hoechstens 5 je Stunde und 20 aufgehoben je Person
 BIGGEST = 6_000_000          # Bytes je Anfrage; die App schickt hoechstens 60 s, unkomprimiert sind das 2,6 MB
@@ -66,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def answer(self, status, body, **head):
-        data = json.dumps(body, ensure_ascii=False).encode()
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(status)
         for k, v in {"Content-Type": "application/json", "Content-Length": len(data), "Cache-Control": "no-store", "Connection": "close", **head}.items(): self.send_header(k, str(v))
         self.end_headers(); self.wfile.write(data); self.close_connection = True
@@ -75,9 +79,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/gesund": return self.answer(200, {"ok": True})
+        if self.path == "/":
+            return self.answer(200, PAGE, **{"Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PAGE_RULES,
+                                             "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"})
         if self.path != "/v1/key": return self.fail(404, "Gibt es nicht")
         who = person(self.headers.get("Authorization"))
-        self.answer(200, {"data": {"limit_remaining": round(max(0, who[1]), 4)}}) if who else self.fail(401, "Code ungueltig")
+        self.answer(200, {"data": {"limit_remaining": round(max(0, who[1]), 4), "name": who[0].split()[0]}}) if who else self.fail(401, "Code ungueltig")
 
     def do_POST(self):
         if self.path not in ("/v1/audio/transcriptions", "/v1/bericht"): return self.fail(404, "Gibt es nicht")
@@ -145,7 +152,7 @@ def main(args):
     if args[:1] == ["neu"] and len(args) == 3:
         code = "dk_" + secrets.token_urlsafe(32)
         with db() as c: c.execute("insert into leute(name, code, grenze) values(?,?,?)", (args[1], digest(code), float(args[2])))
-        print(code)
+        print(code); print(f"{HOME}/#{code}")
     elif args == ["liste"]:
         with db() as c:
             for r in c.execute("select l.name, l.grenze, l.gesperrt, coalesce(v.dollar,0), coalesce(v.sekunden,0)/60 from leute l left join verbrauch v on v.name=l.name and v.monat=? order by 1", (month(),)):

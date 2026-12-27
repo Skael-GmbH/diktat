@@ -10,6 +10,10 @@
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>Diktat-Einladung</string>
+    <key>CFBundleURLSchemes</key><array><string>diktat</string></array>
+  </dict></array>
   <key>LSUIElement</key><true/>
   <key>LSAppNapIsDisabled</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Nimmt auf, solange du Fn hältst oder freihändig diktierst.</string>

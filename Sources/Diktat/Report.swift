@@ -4,7 +4,7 @@ import DiktatCore
 
 /// „Problem melden“: was man zur Fehlersuche braucht, und nichts, was jemand gesagt oder kopiert hat.
 /// Der Nutzer sieht den vollstaendigen Bericht, bevor etwas den Mac verlaesst.
-enum Report {
+@MainActor enum Report {
     static func make(hurdles: [String], note: String = "") -> String {
         let info = Bundle.main.infoDictionary ?? [:]
         let mic = ["nicht gefragt", "gesperrt", "abgelehnt", "erlaubt"][min(3, max(0, AVCaptureDevice.authorizationStatus(for: .audio).rawValue))]
@@ -12,7 +12,7 @@ enum Report {
         let log = ((try? String(contentsOf: Paths.log, encoding: .utf8)) ?? "").split(separator: "\n").suffix(300).joined(separator: "\n")
         return scrub("""
         \(note.isEmpty ? "" : "Was ist passiert: \(note)\n\n")Diktat \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?")), macOS \(ProcessInfo.processInfo.operatingSystemVersionString), \(model())
-        Mikrofon \(mic), Bedienungshilfen \(AXIsProcessTrusted() ? "erlaubt" : "fehlen"), Zugang: \(Transcriber.access), lokales Modell \(Transcriber.hasLocal ? "da" : "fehlt"), frei \(free / 1_000_000_000) GB
+        Mikrofon \(mic), Bedienungshilfen \(Permissions.trusted ? "erlaubt" : "fehlen"), Zugang: \(Transcriber.access), lokales Modell \(Transcriber.hasLocal ? "da" : "fehlt"), frei \(free / 1_000_000_000) GB
         Hinweise: \(hurdles.isEmpty ? "keine" : hurdles.joined(separator: "; "))
         \(lastCrash().map { "\nLetzter Absturz:\n\($0)\n" } ?? "")
         \(log)

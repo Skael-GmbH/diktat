@@ -31,8 +31,10 @@ public struct Recording: Codable, Identifiable {
 }
 
 public enum Paths {
+    /// Je App-Name ein Ordner: so laesst sich der Erststart unter anderem Namen proben, ohne die eigenen Aufnahmen anzufassen.
+    public static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Diktat"
     public static let base = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/Diktat", isDirectory: true)
+        .appendingPathComponent("Library/Application Support/\(name)", isDirectory: true)
     public static var recordings = base.appendingPathComponent("Aufnahmen", isDirectory: true)
     public static let model = base.appendingPathComponent("Modell/ggml-large-v3-q5_0.bin")
     public static let key = base.appendingPathComponent("openrouter.key")

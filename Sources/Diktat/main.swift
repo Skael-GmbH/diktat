@@ -2,9 +2,10 @@ import AppKit
 import DiktatCore
 
 let args = CommandLine.arguments
-if args.count > 1, args[1].hasPrefix("--") { SelfTest.run(Array(args.dropFirst())) }
+if args.count > 1, args[1].hasPrefix("--"), args[1] != Setup.again { SelfTest.run(Array(args.dropFirst())) }
 
-let label = "de.skael.diktat"
+MainActor.assumeIsolated { Autostart.moveHome() }
+let label = Bundle.main.bundleIdentifier ?? Autostart.label
 let others = NSRunningApplication.runningApplications(withBundleIdentifier: label).filter { $0 != .current }
 if !others.isEmpty {
     // Der Dienst (launchd) hat Vorrang vor einem per Doppelklick gestarteten Exemplar, sonst startete er endlos neu.

@@ -46,6 +46,7 @@ public final class Transcriber: @unchecked Sendable {
         URL(string: env["DIKTAT_BASE_URL"] ?? (key.hasPrefix("dk_") ? "https://diktat.skael.de/v1" : "https://openrouter.ai/api/v1"))!
     }
     public static var invited: Bool { key()?.hasPrefix("dk_") ?? false }
+    public static func uses(_ code: String) -> Bool { key() == code }
     public static var access: String { key() == nil ? "keiner" : invited ? "Einladung" : "eigener Schlüssel" }
 
     /// Fehlerbericht an den Gastgeber. Zurueck kommt die Nummer, unter der er ihn findet.
@@ -68,6 +69,7 @@ public final class Transcriber: @unchecked Sendable {
 
     public var onOnlineChange: ((Bool) -> Void)?
     public var online: Bool { state.withLock { $0.online } }
+    public var metered: Bool { monitor.currentPath.isExpensive || monitor.currentPath.isConstrained }    // Hotspot, Datensparen
 
     public convenience init() { self.init(monitor: NWPathMonitor()) }
 

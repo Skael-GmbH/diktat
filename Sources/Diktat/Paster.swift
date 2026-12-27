@@ -12,7 +12,7 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
 @MainActor enum Paster {
     /// Chromium und Electron bauen ihren AX-Baum erst, wenn jemand fragt. Das braucht bis zu 2 s, darum schon beim Aufnahmestart.
     static func prepare() {
-        guard AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication, app != .current else { return }
+        guard Permissions.trusted, let app = NSWorkspace.shared.frontmostApplication, app != .current else { return }
         let element = AXUIElementCreateApplication(app.processIdentifier)
         ax.async {
             limitWaiting()
@@ -36,12 +36,13 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
     private static func paste(_ text: String, into front: NSRunningApplication?, _ before: inout FieldState) async -> Delivery {
         let pasteboard = NSPasteboard.general
         var stop: String?, field: AXUIElement?
-        if !AXIsProcessTrusted() { stop = "Freigabe „Bedienungshilfen“ fehlt" }
+        if !Permissions.trusted { stop = "Freigabe „\(AccessGuide.listName)“ fehlt" }
         else if IsSecureEventInputEnabled() { stop = "Ein Programm sperrt gerade die Tastatureingabe" }
         else {
             let pid = front?.processIdentifier ?? 0
             (field, before) = await onAX { let f = focused(pid); return (f, f.map(state) ?? FieldState()) }
-            if kind(before, finder: front?.bundleIdentifier == "com.apple.finder") == .other { stop = "Kein Textfeld aktiv" }
+            if #available(macOS 27.3, *), await onAX({ refused(pid) }) { stop = "macOS lässt Diktat noch nicht in \(front?.localizedName ?? "diese App")" }
+            else if kind(before, finder: front?.bundleIdentifier == "com.apple.finder") == .other { stop = "Kein Textfeld aktiv" }
         }
 
         pasteboard.clearContents()
@@ -143,6 +144,12 @@ private func onAX<T>(_ work: @escaping () -> T) async -> T {
 
 /// Am systemweiten Element gesetzt gilt die Grenze fuer jeden AX-Aufruf dieses Prozesses. Vorgabe waeren 6 s.
 private func limitWaiting() { AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25) }
+
+/// Ab macOS 27.3 gibt es die Freigabe auch nur fuer einzelne Apps. Bei den anderen wirft macOS das Einfuegen stumm weg.
+private func refused(_ pid: pid_t) -> Bool {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXRoleAttribute as CFString, &value) == .apiDisabled
+}
 
 /// Systemweit zuerst: Spotlight und Raycast haben die Tastatur, ohne vorderste App zu sein.
 private func focused(_ pid: pid_t) -> AXUIElement? {

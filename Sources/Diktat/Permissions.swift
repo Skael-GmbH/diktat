@@ -12,28 +12,42 @@ struct Hurdle: Equatable {
 
     enum Fix: Equatable {
         case page(URL)      // Seite oeffnen, der Rest ist dort klar
-        case access(URL)    // Seite oeffnen und danebenschreiben, welcher Schalter gemeint ist
+        case access(URL)    // Seite oeffnen und das Symbol zum Hineinziehen danebenlegen
         case globe          // stellt die App selbst um
         case key            // OpenRouter-Schluessel oder Einladungscode eintragen
         case model          // lokales Modell laden
-        var label: String { self == .globe ? "Umstellen" : self == .key ? "Zugang eingeben" : self == .model ? "Laden (1,1 GB)" : "Einstellungen öffnen" }
+        case quit(pid_t, String)    // das andere Programm beenden
+        var label: String {
+            switch self {
+            case .globe: "Umstellen"
+            case .key: "Zugang eingeben"
+            case .model: "Laden (1,1 GB)"
+            case .quit(_, let name): "\(name) beenden"
+            case .access: "Freigeben"
+            case .page: "Einstellungen öffnen"
+            }
+        }
     }
 }
 
 @MainActor enum Permissions {
+    /// Hat Diktat die Freigabe? Nie `AXIsProcessTrusted` blind fragen: kennt macOS die App noch nicht, wirft schon die Frage seinen
+    /// Dialog auf (gemessen auf 26.4). Die Vorfrage ist still, merkt sich aber womoeglich ein Nein; darum zaehlt auch die Meldung.
+    static var trusted: Bool {
+        if #available(macOS 27.3, *) { return AXIsProcessTrusted() }    // fragt dort nie, und die Vorfrage kennt „nur einzelne Apps“ nicht
+        return (CGPreflightPostEventAccess() || listChanged) && AXIsProcessTrusted()
+    }
+    /// Jemand hat an der Liste etwas geaendert, seit Diktat zuletzt hineingeschaut hat.
+    static var listChanged = false
+
     static func hurdles() -> [Hurdle] {
         [microphone(AVCaptureDevice.authorizationStatus(for: .audio), present: Recorder.microphone() != nil),
-         accessibility(AXIsProcessTrusted()), disk(freeBytes()), globe(globeUsage()), clipboard(ClipStore.blocked)].compactMap { $0 }
+         accessibility(Permissions.trusted), disk(freeBytes()), globe(globeUsage()), clipboard(ClipStore.blocked)].compactMap { $0 }
     }
 
-    /// Fragt nacheinander, damit nie zwei Dialoge uebereinander liegen. Schon Beantwortetes fragt macOS nicht noch einmal.
-    /// Ohne NSMicrophoneUsageDescription in der Info.plist beendet macOS die App hier.
+    /// Schon Beantwortetes fragt macOS nicht noch einmal. Ohne NSMicrophoneUsageDescription in der Info.plist beendet es die App hier.
     static func request(_ answered: @escaping @MainActor () -> Void = {}) {
-        AVCaptureDevice.requestAccess(for: .audio) { _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { answered() } }
-            guard !AXIsProcessTrusted() else { return }
-            AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
-        }
+        AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { MainActor.assumeIsolated { answered() } } }
     }
 
     static func microphone(_ status: AVAuthorizationStatus, present: Bool) -> Hurdle? {
@@ -51,7 +65,7 @@ struct Hurdle: Equatable {
 
     static func accessibility(_ trusted: Bool) -> Hurdle? {
         trusted ? nil : Hurdle(title: "Diktat braucht deine Freigabe",
-                               detail: "Schalte unter „Bedienungshilfen“ Diktat ein. Erst dann reagiert die Fn-Taste.",
+                               detail: "Erst dann reagiert die Fn-Taste und dein Text landet im Feld.",
                                fix: accessPage, blocking: false)
     }
 
@@ -89,6 +103,7 @@ struct Hurdle: Equatable {
         case .access(let url): AccessGuide.shared.open(url)
         case .key: askKey()
         case .model: break    // macht die App, sie zeigt den Fortschritt
+        case .quit(let pid, _): NSRunningApplication(processIdentifier: pid)?.terminate()
         case .globe:
             // Dasselbe wie Tastatur > „Globus-Taste drücken“ > „Keine Aktion“; activateSettings laesst es ohne Neuanmeldung gelten.
             let app = "com.apple.HIToolbox" as CFString
@@ -97,6 +112,9 @@ struct Hurdle: Equatable {
             _ = try? Process.run(URL(fileURLWithPath: "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings"), arguments: ["-u"])
         }
     }
+
+    /// Fn gehoert ab jetzt dem Diktat, nicht mehr Emojis, Tastaturwechsel oder der Diktierfunktion von macOS.
+    static func ownFn() { if globeUsage() != 0 { run(.globe) } }
 
     private static func globeUsage() -> Int? {
         let app = "com.apple.HIToolbox" as CFString

@@ -20,7 +20,7 @@ up = ThreadingHTTPServer(("127.0.0.1", 0), Up); threading.Thread(target=up.serve
 open(tmp + "/key", "w").write(SECRET + "\n"); port = 18791
 env = {**os.environ, "DIKTAT_UPSTREAM": f"http://127.0.0.1:{up.server_port}/x", "DIKTAT_SCHLUESSEL": tmp + "/key", "DIKTAT_DB": tmp + "/d.db", "PORT": str(port)}
 cli = lambda *a: subprocess.run([sys.executable, here + "/server.py", *a], env=env, capture_output=True, text=True)
-mama, papa = cli("neu", "Mama", "1").stdout.strip(), cli("neu", "Papa", "50").stdout.strip()
+mama, papa = cli("neu", "Mama Muster", "1").stdout.split()[0], cli("neu", "Papa", "50").stdout.split()[0]
 log = open(tmp + "/log", "w"); srv = subprocess.Popen([sys.executable, here + "/server.py", "start"], env=env, stdout=log, stderr=log)
 GOOD = {"input_audio": {"data": base64.b64encode(b"ton" * 99).decode(), "format": "m4a"}, "language": "de", "prompt": "Namen"}
 
@@ -43,7 +43,11 @@ try:
     assert set(seen[-1][1]) == {"model", "temperature", "input_audio", "language", "prompt"} and seen[-1][1]["model"] == "openai/gpt-transcribe"
     n = len(seen)
     for code in (None, bad, "dk_", SECRET, mama[:-1], "' or 1=1 --"): assert call("POST", T, code, GOOD)[0] == 401 and call("GET", "/v1/key", code)[0] == 401
-    for path in ("/", "/v1/chat/completions", "/v1/audio/transcriptions/../../key", "/run/secrets/openrouter", "/v1/models"): assert call("POST", path, papa, GOOD)[0] == 404 and call("GET", path, papa)[0] == 404
+    # Die Einladungsseite: fuer alle gleich, ohne Namen, nur mit ihrem eigenen Skript
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=20); c.request("GET", "/"); r = c.getresponse(); page = r.read().decode(); outside.append(page)
+    assert r.status == 200 and "Mama" not in page and "sha256-" in r.getheader("Content-Security-Policy") and call("GET", "/v1/key", mama)[1]["data"]["name"] == "Mama"
+    assert call("POST", "/", papa, GOOD)[0] == 404 and call("GET", "/einladung.html")[0] == 404 and call("GET", "/server.py")[0] == 404
+    for path in ("/v1/chat/completions", "/v1/audio/transcriptions/../../key", "/run/secrets/openrouter", "/v1/models"): assert call("POST", path, papa, GOOD)[0] == 404 and call("GET", path, papa)[0] == 404
     for raw in (b"", b"{", b"[]", b"null", b'{"input_audio":1}', b'{"input_audio":{"data":"%%","format":"wav"}}', b'{"input_audio":{"data":"QUJD","format":"../x"}}'): assert call("POST", T, papa, raw=raw)[0] == 400, raw
     assert call("POST", T, papa, raw=b"", head={"Content-Length": "99999999"})[0] == 413
     assert len(seen) == n, "Abgewiesenes darf nie bei OpenRouter ankommen"

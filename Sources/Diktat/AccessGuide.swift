@@ -1,34 +1,37 @@
 import AppKit
+import DiktatCore
 import NotchKit
 import SwiftUI
 
-/// Kleine Karte direkt unter den Systemeinstellungen: welcher Schalter gemeint ist, und das Symbol zum Hineinziehen,
-/// falls Diktat in der Liste fehlt. Den Schalter selbst darf nur der Mensch umlegen, das laesst macOS keine App tun.
+/// Die Freigabe fuer die Fn-Taste, ohne den Dialog von macOS: die richtige Liste oeffnen und das Symbol zum Hineinziehen
+/// gleich danebenlegen. Hineingezogen und mit Touch ID bestaetigt ist der Schalter schon an. Selbst umlegen darf ihn keine App.
 @MainActor final class AccessGuide {
     static let shared = AccessGuide()
     private static let settings = "com.apple.systempreferences"
     private var panel: NSPanel?
+    private var ghost: Ghost?
     private var timer: Timer?
-    private var dismissed = false       // weggeklickt: erst der Knopf in der Notch holt sie zurueck
     private var missing = 0
+    fileprivate var dragging = false
+    private(set) var resetting = false     // die Meldung „Liste geaendert“ stammt dann von uns selbst
 
-    /// Auch wer ueber den Dialog von macOS in die Einstellungen kommt, bekommt die Karte.
-    func watch() {
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
-            let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
-            MainActor.assumeIsolated {
-                if id == Self.settings, !AXIsProcessTrusted(), !Self.shared.dismissed { Self.shared.show() }
-            }
-        }
+    /// So heisst die Liste. Apple hat sie zweimal umbenannt; der Link dorthin blieb gleich.
+    nonisolated static var listName: String {
+        if #available(macOS 27.3, *) { "Umgehen von Schutzfunktionen für System und Apps" }
+        else if #available(macOS 27, *) { "Gerätesteuerung und Datenzugriff" }
+        else { "Bedienungshilfen" }
     }
+    /// Ab 27.3 nimmt die Liste nichts Hineingezogenes mehr an: dort geht es ueber „+“ und fuenf Warnungen.
+    nonisolated static var viaPicker: Bool { if #available(macOS 27.3, *) { true } else { false } }
 
     func open(_ page: URL) {
-        dismissed = false
+        if Permissions.trusted { NSWorkspace.shared.open(page); return }    // erlaubt, aber es hakt: nur hinfuehren
+        // Ein alter Eintrag (abgeschaltet oder von einer frueheren Signatur) steht in der Liste und gilt trotzdem nicht.
+        resetting = true; Permissions.listChanged = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { Self.shared.resetting = false } }
+        let reset = try? Process.run(URL(fileURLWithPath: "/usr/bin/tccutil"), arguments: ["reset", "Accessibility", Bundle.main.bundleIdentifier ?? Autostart.label])
+        reset?.waitUntilExit()
         NSWorkspace.shared.open(page)
-        show()
-    }
-
-    private func show() {
         guard timer == nil else { return }
         missing = 0
         // Laeuft nur, solange die Karte gebraucht wird: folgt dem Fenster und verschwindet mit der Freigabe.
@@ -37,24 +40,35 @@ import SwiftUI
 
     private func close() {
         timer?.invalidate(); timer = nil
-        panel?.orderOut(nil); panel = nil
+        hide(); panel = nil; ghost = nil; dragging = false
     }
 
+    private func hide() { panel?.orderOut(nil); ghost?.orderOut(nil) }
+
     private func tick() {
-        if AXIsProcessTrusted() { return close() }
+        if Permissions.trusted {
+            NSRunningApplication.runningApplications(withBundleIdentifier: Self.settings).first?.hide()
+            return close()
+        }
         guard let window = settingsWindow() else {
             missing += 1
-            panel?.orderOut(nil)
+            hide()
             if missing > 40 { close() }     // 12 s: Einstellungen zu oder nie aufgegangen
             return
         }
         missing = 0
-        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.settings else { panel?.orderOut(nil); return }
+        // Beim Ziehen bleibt die Karte stehen, auch wenn dabei kurz eine andere App vorn ist.
+        guard dragging || NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.settings else { return hide() }
         let panel = self.panel ?? make()
         self.panel = panel
-        let spot = Self.place(panel.frame.size, at: window, in: (NSScreen.screens.first { $0.frame.intersects(window) } ?? NSScreen.screens[0]).visibleFrame)
-        if panel.frame.origin != spot { panel.setFrameOrigin(spot) }
+        let screen = NSScreen.screens.first { $0.frame.intersects(window) } ?? NSScreen.screens[0]
+        let spot = Self.place(panel.frame.size, at: window, in: screen.visibleFrame)
+        if !dragging, panel.frame.origin != spot { panel.setFrameOrigin(spot) }
         if !panel.isVisible { panel.orderFrontRegardless() }
+        guard !Self.viaPicker, !dragging, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { ghost?.orderOut(nil); return }
+        let ghost = self.ghost ?? Ghost()
+        self.ghost = ghost
+        ghost.fly(from: NSPoint(x: panel.frame.minX + AccessCard.icon.midX, y: panel.frame.midY), to: Self.list(in: window), on: screen)
     }
 
     /// Unter das Fenster, sonst daneben, sonst ueber dessen unteren Rand.
@@ -65,6 +79,11 @@ import SwiftUI
         if window.maxX + size.width + 10 <= screen.maxX { return NSPoint(x: window.maxX + 10, y: y) }
         if window.minX - size.width - 10 >= screen.minX { return NSPoint(x: window.minX - size.width - 10, y: y) }
         return NSPoint(x: x, y: screen.minY + 8)
+    }
+
+    /// Mitte der ersten Zeilen der Liste: rechts der Seitenleiste, unter der Beschreibung. Nur ein Wink, abgelegt wird, wo man will.
+    nonisolated static func list(in window: NSRect) -> NSPoint {
+        NSPoint(x: window.minX + 232 + (window.width - 232) / 2, y: window.maxY - min(175, window.height / 2))
     }
 
     /// Lage des Fensters: die gibt macOS ohne Bildschirmfreigabe heraus, nur Titel und Inhalt nicht.
@@ -82,7 +101,7 @@ import SwiftUI
     }
 
     private func make() -> NSPanel {
-        let host = NSHostingView(rootView: AccessCard { [weak self] in self?.dismissed = true; self?.close() })
+        let host = NSHostingView(rootView: AccessCard(viaPicker: Self.viaPicker) { [weak self] in self?.close() })
         host.frame.size = host.fittingSize
         let p = NSPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.contentView = host
@@ -94,25 +113,75 @@ import SwiftUI
 }
 
 struct AccessCard: View {
+    static let icon = CGRect(x: 16, y: 0, width: 64, height: 64)
+    let viaPicker: Bool
     let dismiss: () -> Void
+    private let steps = ["Klick unter der Liste auf + und wähl Diktat aus.", "Gib es für alle Apps frei, nicht nur für einzelne.", "Bestätige die fünf Warnungen, dann Touch ID."]
+
     var body: some View {
-        HStack(spacing: 14) {
-            AppIcon().frame(width: 52, height: 52)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Schalte in der Liste „Diktat“ ein").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                Text("Nicht dabei? Zieh dieses Symbol in die Liste.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.7))
+        HStack(spacing: 16) {
+            AppIcon().frame(width: Self.icon.width, height: Self.icon.height)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(viaPicker ? "Drei Handgriffe, einmalig" : "Zieh Diktat in die Liste").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                if viaPicker {
+                    ForEach(steps.indices, id: \.self) { i in
+                        HStack(alignment: .firstTextBaseline, spacing: 7) {
+                            Text("\(i + 1)").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(NotchTone.live.color)
+                            Text(steps[i]).font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
+                        }
+                    }
+                } else {
+                    Text("Dann mit Touch ID oder Passwort bestätigen, fertig.").font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
+                    Text("Ziehen klappt nicht? Nimm das + unter der Liste.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.62))
+                }
             }
             .fixedSize()
             Button(action: dismiss) {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
                     .frame(width: 26, height: 26).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help("Schließen").accessibilityLabel("Schließen")
+            .buttonStyle(.plain).help("Schließen").accessibilityLabel("Schließen").frame(maxHeight: .infinity, alignment: .top)
         }
-        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 12)
-        .background(.black, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.14)))
+        .padding(.leading, Self.icon.minX).padding(.trailing, 10).padding(.vertical, 14)
+        .background(.black, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.14)))
+        .fixedSize()
     }
+}
+
+/// Macht es vor: das Symbol hebt ab, fliegt im Bogen in die Liste und kommt von vorn. Laesst Klicks durch.
+private final class Ghost: NSPanel {
+    private let icon = CALayer()
+    private var path: (NSPoint, NSPoint)?
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false; backgroundColor = .clear; hasShadow = false; ignoresMouseEvents = true; isReleasedWhenClosed = false
+        level = .floating + 1; hidesOnDeactivate = false; collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let view = NSView(); view.wantsLayer = true; contentView = view
+        icon.contents = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        icon.bounds = CGRect(origin: .zero, size: AccessCard.icon.size); icon.opacity = 0
+        view.layer?.addSublayer(icon)
+    }
+
+    func fly(from: NSPoint, to: NSPoint, on screen: NSScreen) {
+        if let path, path == (from, to), isVisible { return }
+        path = (from, to)
+        setFrame(screen.frame, display: false)
+        let o = screen.frame.origin, a = CGPoint(x: from.x - o.x, y: from.y - o.y), b = CGPoint(x: to.x - o.x, y: to.y - o.y)
+        let arc = CGMutablePath()
+        arc.move(to: a); arc.addQuadCurve(to: b, control: CGPoint(x: (a.x + b.x) / 2 + (b.x > a.x ? -60 : 60), y: max(a.y, b.y) + 40))
+        // 1,1 s Flug, dann 1,5 s Ruhe: zeigt den Weg, ohne zu draengeln.
+        let move = CAKeyframeAnimation(keyPath: "position"); move.path = arc; move.duration = 1.1; move.fillMode = .both
+        move.timingFunction = CAMediaTimingFunction(controlPoints: 0.5, 0, 0.2, 1)
+        let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 0.9, 0.9, 0, 0]; fade.keyTimes = [0, 0.06, 0.4, 0.5, 1]; fade.duration = 2.6
+        let size = CAKeyframeAnimation(keyPath: "transform.scale"); size.values = [1, 1.08, 0.5, 0.5]; size.keyTimes = [0, 0.08, 0.45, 1]; size.duration = 2.6
+        let all = CAAnimationGroup(); all.animations = [move, fade, size]; all.duration = 2.6; all.repeatCount = .infinity
+        icon.removeAllAnimations(); icon.add(all, forKey: "flug")
+        orderFrontRegardless()
+    }
+
+    override func orderOut(_ sender: Any?) { super.orderOut(sender); path = nil; icon.removeAllAnimations() }
 }
 
 /// Die App als ziehbare Datei, wie aus dem Finder.
@@ -128,7 +197,7 @@ private struct AppIcon: NSViewRepresentable {
     func updateNSView(_ v: Icon, context: Context) {}
 
     final class Icon: NSImageView, NSDraggingSource {
-        override var intrinsicContentSize: NSSize { NSSize(width: 52, height: 52) }
+        override var intrinsicContentSize: NSSize { AccessCard.icon.size }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {}
         override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
@@ -138,5 +207,11 @@ private struct AppIcon: NSViewRepresentable {
             beginDraggingSession(with: [item], event: event, source: self)
         }
         func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { [.copy, .link, .generic] }
+        func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) { AccessGuide.shared.dragging = true; alphaValue = 0.35 }
+        func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            AccessGuide.shared.dragging = false; alphaValue = 1
+            if !operation.isEmpty { Permissions.listChanged = true }    // ab jetzt steht Diktat in der Liste, Nachfragen ist still
+            Log.write("Freigabe: Symbol \(operation.isEmpty ? "daneben" : "in die Liste") gezogen")
+        }
     }
 }

@@ -24,6 +24,8 @@ vorbauen: keine Plugin-Systeme, keine Protokolle mit nur einer Umsetzung. Nur sa
 - Nie eine Aufnahme verlieren. Audio liegt laufend auf der Platte; jeder Fehler ist sichtbar und wiederholbar.
 - Warnen, BEVOR es schiefgeht (kein Mikro-Recht, kein Schluessel, kein Netz und kein lokales Modell, Platte voll).
 - Diktat-Inhalte und Schluessel nie ins Log: das Log geht bei „Problem melden“ an den Gastgeber. Sichtbare Texte Deutsch, Du-Form, kurz, echte Umlaute.
+- `AXIsProcessTrusted()` nur ueber `Permissions.trusted`: kennt macOS die App noch nicht, wirft schon die Frage einen Systemdialog auf.
+  Nach jeder Aenderung am Erststart: `./erststart.sh dk_…` auf dem Mac, dazu `--bild <Ordner>` ansehen. Nach Aenderungen an der Fn-Taste: `--dieb`.
 - Kleinster Code, der es kann. Kommentare nur fuers Warum. Bewusste Vereinfachung: `// ponytail: Grenze, Ausweg`.
 
 ## Schnittstelle NotchKit
@@ -90,7 +92,8 @@ enum Delivery: Equatable { case pasted, unsure, clipboard(String), lost }   // u
 struct Hurdle: Equatable { var title: String; var detail: String; var fix: Fix?; var blocking: Bool }   // fix: Seite in den Einstellungen, Zugang eingeben, Modell laden
 @MainActor enum Permissions {
     static func hurdles() -> [Hurdle]                       // Mikrofon, Bedienungshilfen, Platz auf der Platte; billig, synchron
-    static func request(_ answered: @escaping @MainActor () -> Void)   // loest die Systemdialoge aus
+    static func request(_ answered: @escaping @MainActor () -> Void)   // Dialog fuers Mikrofon
+    static var trusted: Bool                                // Freigabe fuer Fn-Taste und Einfuegen, fragt still
 }
 ```
 
