@@ -1,5 +1,6 @@
 # Der erste Start auf einem Mac, der Diktat nicht kennt: laden, von macOS angehalten, freigeben, einrichten. Nimmt jedes Fenster auf.
 # Aendert Apple seine Fenster, kommen von hier die neuen Bilder fuer server/bilder und Paket.
+# Braucht einen Testcode als Secret PROBECODE (server.py neu "Testlauf" 1), danach wieder sperren: Bilder und Protokoll sind oeffentlich.
 name: Frischer Mac
 on:
   workflow_dispatch:

@@ -80,7 +80,11 @@ open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibil
 sudo cp /tmp/tcc.db "$T"; sudo killall tccd; killall "System Settings"; sleep 1; open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"; sleep 6
 K=$(/tmp/fenster liste | awk -F'|' '$1 ~ /Diktat/ {split($3,b," "); if (b[5]>60 && b[5]<170) {print b[2]+44, b[3]+b[5]/2; exit}}'); E=$(/tmp/fenster liste | awk -F'|' '$1 ~ /einstellungen/ {split($3,b," "); print b[2]+b[4]*0.68, b[3]+b[5]*0.4; exit}')
 echo "ziehe von $K nach $E"; /tmp/fenster zieh $K $E
-passwort 95
+passwort 95 || {
+  echo "Umweg: Passwort abgelehnt, also die Freigabe selbst eintragen und melden, wie macOS es nach dem Passwort tut"
+  sudo sqlite3 "$T" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('kTCCServiceAccessibility','de.skael.diktat',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; sudo killall tccd; sleep 1
+  t 10 osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("com.apple.accessibility.api", $(), $(), true)'; sleep 5
+}
 stand 97; foto Diktat 98-diktat
 echo "Fn-Einstellung: $(defaults read com.apple.HIToolbox AppleFnUsageType 2>&1)"
 grep -q "weiter zu say" "$D/diktat.log" && echo "ok: Freigabe erkannt, ohne Neustart weiter" || echo "FEHLER: Freigabe nicht erkannt"
