@@ -15,7 +15,11 @@ fi
 if grep -raqE "sk-or-v1-[0-9a-f]{20}|dk_[A-Za-z0-9_-]{43}|/Users/[a-z]+/" "$APP"; then echo "Schluessel oder Benutzerpfad im Paket, breche ab"; exit 1; fi
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 cp -R "$APP" "$D/"; ln -s /Applications "$D/Programme"
-rm -f "$DMG"; hdiutil create -quiet -volname Diktat -srcfolder "$D" -format ULMO "$DMG"
+# hdiutil scheitert ab und zu mit „Resource busy“, direkt danach geht es
+for n in 1 2 3; do
+  rm -f "$DMG"; hdiutil create -volname Diktat -srcfolder "$D" -format ULMO "$DMG" >/dev/null && break
+  [ $n = 3 ] && { echo "DMG liess sich nicht bauen"; exit 1; }; sleep 3
+done
 if [ -n "$ID" ]; then
   codesign --timestamp --sign "$ID" "$DMG"
   xcrun notarytool submit "$DMG" --keychain-profile diktat --wait
