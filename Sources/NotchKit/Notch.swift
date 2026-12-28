@@ -1,4 +1,5 @@
 import AppKit
+import AudioToolbox
 import SwiftUI
 
 public enum NotchTone {
@@ -176,8 +177,19 @@ public struct NotchNotice {
 
     // MARK: Alarm
 
+    private static let basso: SystemSoundID = {
+        var id: SystemSoundID = 0
+        AudioServicesCreateSystemSoundID(URL(fileURLWithPath: "/System/Library/Sounds/Basso.aiff") as CFURL, &id)
+        // Auch hoerbar, wenn die Toneffekte der Oberflaeche in den Systemeinstellungen aus sind
+        var effect: UInt32 = 0
+        AudioServicesSetProperty(kAudioServicesPropertyIsUISound, 4, &id, 4, &effect)
+        return id
+    }()
+
     private func alarm() {
-        (NSSound(named: "Basso") ?? NSSound(named: "Funk"))?.play()
+        // Als Systemton, nicht als NSSound: Der oeffnet den Lautsprecher in dieser App, und mit offenem Mikrofon
+        // haelt Krisp das fuer einen Anruf und schneidet mit.
+        AudioServicesPlayAlertSound(Self.basso)
         for i in 0..<4 {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.11) {
                 NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
