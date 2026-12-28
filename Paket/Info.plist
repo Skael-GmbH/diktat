@@ -16,5 +16,8 @@
   </dict></array>
   <key>LSUIElement</key><true/>
   <key>LSAppNapIsDisabled</key><true/>
+  <key>NSDesktopFolderUsageDescription</key><string>Damit deine Screenshots im Verlauf stehen. Sie bleiben auf deinem Mac.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Damit deine Screenshots im Verlauf stehen. Sie bleiben auf deinem Mac.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Damit deine Screenshots im Verlauf stehen. Sie bleiben auf deinem Mac.</string>
   <key>NSMicrophoneUsageDescription</key><string>Nimmt auf, solange du Fn hältst oder freihändig diktierst.</string>
 </dict></plist>

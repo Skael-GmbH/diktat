@@ -5,14 +5,15 @@ import SwiftUI
 
 /// Die Freigabe fuer die Fn-Taste, ohne den Dialog von macOS: die richtige Liste oeffnen und das Symbol zum Hineinziehen
 /// gleich danebenlegen. Hineingezogen und mit Touch ID bestaetigt ist der Schalter schon an. Selbst umlegen darf ihn keine App.
-@MainActor final class AccessGuide {
+@MainActor final class AccessGuide: ObservableObject {
     static let shared = AccessGuide()
     private static let settings = "com.apple.systempreferences"
     private var panel: NSPanel?
     private var ghost: Ghost?
     private var timer: Timer?
     private var missing = 0
-    fileprivate var dragging = false
+    @Published fileprivate var dragging = false
+    @Published fileprivate var missed = false      // losgelassen, aber nicht ueber der Liste
     private(set) var resetting = false     // die Meldung „Liste geaendert“ stammt dann von uns selbst
 
     /// So heisst die Liste. Apple hat sie zweimal umbenannt; der Link dorthin blieb gleich.
@@ -40,7 +41,7 @@ import SwiftUI
 
     private func close() {
         timer?.invalidate(); timer = nil
-        hide(); panel = nil; ghost = nil; dragging = false
+        hide(); panel = nil; ghost = nil; dragging = false; missed = false
     }
 
     private func hide() { panel?.orderOut(nil); ghost?.orderOut(nil) }
@@ -112,40 +113,65 @@ import SwiftUI
     }
 }
 
+/// Der gestrichelte Rahmen sagt, was in die Liste gehoert. Anfassen kann man trotzdem die ganze Karte: Wer daneben greift, zieht dasselbe.
 struct AccessCard: View {
-    static let icon = CGRect(x: 16, y: 0, width: 64, height: 64)
+    static let icon = CGRect(x: 26, y: 0, width: 68, height: 68)
+    private static let frame: CGFloat = 92
     let viaPicker: Bool
     let dismiss: () -> Void
+    @ObservedObject private var guide = AccessGuide.shared
+    @State private var phase: CGFloat = 0
     private let steps = ["Klick unter der Liste auf + und wähl Diktat aus.", "Gib es für alle Apps frei, nicht nur für einzelne.", "Bestätige die fünf Warnungen, dann Touch ID."]
 
     var body: some View {
-        HStack(spacing: 16) {
-            AppIcon().frame(width: Self.icon.width, height: Self.icon.height)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(viaPicker ? "Drei Handgriffe, einmalig" : "Zieh Diktat in die Liste").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
-                if viaPicker {
-                    ForEach(steps.indices, id: \.self) { i in
-                        HStack(alignment: .firstTextBaseline, spacing: 7) {
-                            Text("\(i + 1)").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(NotchTone.live.color)
-                            Text(steps[i]).font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
+        HStack(spacing: 0) {
+            HStack(spacing: 18) {
+                if viaPicker { icon } else { icon.frame(width: Self.frame, height: Self.frame).background { slot } }
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(viaPicker ? "Drei Handgriffe, einmalig" : guide.missed ? "Fast! Lass erst über der Liste los" : "Zieh dieses Symbol in die Liste")
+                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(guide.missed ? NotchTone.live.color : .white)
+                    if viaPicker {
+                        ForEach(steps.indices, id: \.self) { i in
+                            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                Text("\(i + 1)").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(NotchTone.live.color)
+                                Text(steps[i]).font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
+                            }
                         }
+                    } else {
+                        Text("Dann mit Touch ID oder Passwort bestätigen, fertig.").font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
+                        Text("Ziehen klappt nicht? Nimm das + unter der Liste.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.62))
                     }
-                } else {
-                    Text("Dann mit Touch ID oder Passwort bestätigen, fertig.").font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
-                    Text("Ziehen klappt nicht? Nimm das + unter der Liste.").font(.system(size: 12)).foregroundStyle(.white.opacity(0.62))
                 }
+                .fixedSize()
             }
-            .fixedSize()
+            .overlay { if !viaPicker { DragSource() } }
             Button(action: dismiss) {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
                     .frame(width: 26, height: 26).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help("Schließen").accessibilityLabel("Schließen").frame(maxHeight: .infinity, alignment: .top)
+            .buttonStyle(.plain).help("Schließen").accessibilityLabel("Schließen").padding(.leading, 14).frame(maxHeight: .infinity, alignment: .top)
         }
-        .padding(.leading, Self.icon.minX).padding(.trailing, 10).padding(.vertical, 14)
-        .background(.black, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.14)))
+        .padding(.leading, viaPicker ? 16 : 14).padding(.trailing, 10).padding(.vertical, 14)
+        .background(Color(white: 0.09), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.16)))
         .fixedSize()
+    }
+
+    private var icon: some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)).renderingMode(.original).resizable().interpolation(.high).frame(width: Self.icon.width, height: Self.icon.height)
+            .opacity(guide.dragging ? 0 : 1).accessibilityHidden(true)
+    }
+
+    private var slot: some View {
+        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(NotchTone.live.color.opacity(0.13))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous).inset(by: 1)
+                    .stroke(NotchTone.live.color, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [7, 6], dashPhase: phase))
+            }
+            .onAppear {
+                guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { phase = -13 }     // laeuft im Kreis: „nimm mich“
+            }
     }
 }
 
@@ -161,6 +187,9 @@ private final class Ghost: NSPanel {
         let view = NSView(); view.wantsLayer = true; contentView = view
         icon.contents = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
         icon.bounds = CGRect(origin: .zero, size: AccessCard.icon.size); icon.opacity = 0
+        let hand = CALayer(), cursor = NSCursor.closedHand.image      // die Hand dazu: es geht ums Ziehen, nicht ums Klicken
+        hand.contents = cursor; hand.frame = CGRect(x: icon.bounds.midX - 4, y: icon.bounds.midY - cursor.size.height * 1.5, width: cursor.size.width * 1.7, height: cursor.size.height * 1.7)
+        icon.addSublayer(hand)
         view.layer?.addSublayer(icon)
     }
 
@@ -184,32 +213,31 @@ private final class Ghost: NSPanel {
     override func orderOut(_ sender: Any?) { super.orderOut(sender); path = nil; icon.removeAllAnimations() }
 }
 
-/// Die App als ziehbare Datei, wie aus dem Finder.
-private struct AppIcon: NSViewRepresentable {
-    func makeNSView(context: Context) -> Icon {
-        let v = Icon()
-        v.image = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
-        v.imageScaling = .scaleProportionallyUpOrDown
+/// Die App als ziehbare Datei, wie aus dem Finder. Liegt unsichtbar ueber der Karte.
+private struct DragSource: NSViewRepresentable {
+    func makeNSView(context: Context) -> Area {
+        let v = Area()
         v.toolTip = "In die Liste ziehen"
-        v.setAccessibilityLabel("Diktat, in die Liste ziehen")
+        v.setAccessibilityElement(true); v.setAccessibilityRole(.image); v.setAccessibilityLabel("Diktat, in die Liste ziehen")
         return v
     }
-    func updateNSView(_ v: Icon, context: Context) {}
+    func updateNSView(_ v: Area, context: Context) {}
 
-    final class Icon: NSImageView, NSDraggingSource {
-        override var intrinsicContentSize: NSSize { AccessCard.icon.size }
+    final class Area: NSView, NSDraggingSource {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {}
         override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
         override func mouseDragged(with event: NSEvent) {
-            let item = NSDraggingItem(pasteboardWriter: Bundle.main.bundleURL as NSURL)
-            item.setDraggingFrame(bounds, contents: image)
+            let item = NSDraggingItem(pasteboardWriter: Bundle.main.bundleURL as NSURL), at = convert(event.locationInWindow, from: nil), size = AccessCard.icon.size
+            // Das Symbol springt unter den Zeiger, egal wo jemand die Karte gefasst hat.
+            item.setDraggingFrame(NSRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height),
+                                  contents: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
             beginDraggingSession(with: [item], event: event, source: self)
         }
         func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { [.copy, .link, .generic] }
-        func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) { AccessGuide.shared.dragging = true; alphaValue = 0.35 }
+        func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) { AccessGuide.shared.dragging = true }
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-            AccessGuide.shared.dragging = false; alphaValue = 1
+            AccessGuide.shared.dragging = false; AccessGuide.shared.missed = operation.isEmpty
             if !operation.isEmpty { Permissions.listChanged = true }    // ab jetzt steht Diktat in der Liste, Nachfragen ist still
             Log.write("Freigabe: Symbol \(operation.isEmpty ? "daneben" : "in die Liste") gezogen")
         }

@@ -37,14 +37,14 @@ import DiktatCore
         return (["\(d["captureTime"] ?? "?") \(what["type"] ?? "?") \(what["signal"] ?? "")"] + lines).joined(separator: "\n")
     }
 
-    private static func lastCrash() -> String? {
+    static func lastCrash() -> String? {
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports")
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         let last = files.filter { $0.lastPathComponent.hasPrefix("Diktat-") && $0.pathExtension == "ips" }.max { $0.lastPathComponent < $1.lastPathComponent }
         return last.flatMap { try? String(contentsOf: $0, encoding: .utf8) }.flatMap(crash)
     }
 
-    private static func model() -> String {
+    static func model() -> String {
         var size = 0; sysctlbyname("hw.model", nil, &size, nil, 0)
         var name = [CChar](repeating: 0, count: max(1, size)); sysctlbyname("hw.model", &name, &size, nil, 0)
         return String(cString: name)

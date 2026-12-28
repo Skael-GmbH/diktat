@@ -17,6 +17,7 @@ vorbauen: keine Plugin-Systeme, keine Protokolle mit nur einer Umsetzung. Nur sa
 
 Der Einladungsserver (`diktat.skael.de`) liegt in einem eigenen Repo. Er kennt den OpenRouter-Schluessel, die App nie.
 Sein Download ist fuer alle `Einladung.dmg` der neuesten Version, nur der Code darin wird je Person ausgetauscht (`dmg.sh`, `Transcriber.adoptInvitation`).
+Einmal je Stunde meldet jede eingeladene App ihren Zustand dorthin (`Health.swift`) und erfaehrt, ob sie Vorabversionen bekommt.
 `bilder/` spielt den ersten Start auf einem frischen Mac bei GitHub durch und nimmt dabei jedes Fenster auf. Von dort sind die Bilder der Seite und der App.
 
 ## Regeln

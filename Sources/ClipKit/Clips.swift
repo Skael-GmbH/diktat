@@ -19,12 +19,14 @@ public struct Clip: Codable, Identifiable, Equatable {
     @Published public private(set) var items: [Clip] = []    // neueste zuerst
     /// Selbst Hineingelegtes traegt diese Marke und wird nicht noch einmal aufgenommen.
     public static let mine = NSPasteboard.PasteboardType("de.skael.diktat")
-    static let preview = 2000, imageDays = 30.0, biggest = 30_000_000
+    static let preview = 2000, imageDays = 30.0, biggest = 200_000_000    // roh: ein 6K-Schirm hat als TIFF 80 MB, als PNG dann wenige
 
     public var onTrouble: ((String) -> Void)?
+    public var onAdd: ((Clip.Kind) -> Void)?
     private let dir: URL
     private var index: URL { dir.appendingPathComponent("verlauf.jsonl") }
     private var timer: Timer?
+    private var shots: NSMetadataQuery?
     private var seen = -1
 
     public init(_ dir: URL) {
@@ -43,9 +45,47 @@ public struct Clip: Codable, Identifiable, Equatable {
         t.tolerance = 0.3
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        watchShots()
     }
 
-    public func stop() { timer?.invalidate(); timer = nil }
+    public func stop() { timer?.invalidate(); timer = nil; shots?.stop(); shots = nil }
+
+    /// Screenshots, die macOS als Datei ablegt (⇧⌘3, ⇧⌘4), kommen nie in die Zwischenablage. Spotlight kennt sie, egal in welchem Ordner,
+    /// und meldet neue von selbst. Erst beim Lesen des ersten fragt macOS einmal, ob Diktat in den Ordner darf.
+    private func watchShots() {
+        let q = NSMetadataQuery()
+        q.predicate = NSPredicate(format: "kMDItemIsScreenCapture == 1 AND kMDItemFSCreationDate >= %@", Date() as NSDate)
+        q.searchScopes = [NSMetadataQueryLocalComputerScope]
+        NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidUpdate, object: q, queue: .main) { [weak self] note in
+            let new = (note.userInfo?[NSMetadataQueryUpdateAddedItemsKey] as? [NSMetadataItem] ?? []).compactMap { $0.value(forAttribute: NSMetadataItemPathKey) as? String }
+            MainActor.assumeIsolated { for path in new { self?.shot(URL(fileURLWithPath: path)) } }
+        }
+        q.start()
+        shots = q
+    }
+
+    public func shot(_ url: URL) {
+        guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else { return }    // auch Bildschirmvideos tragen die Marke
+        Task {
+            // Nicht auf dem Haupt-Thread: Das Lesen wartet, solange die Frage von macOS offen ist.
+            let got = await Task.detached { () -> Result<Data, Error> in Result { try Data(contentsOf: url) } }.value
+            switch got {
+            case .success(let data): image(data, png: url.pathExtension.lowercased() == "png", app: "com.apple.screenshot.launcher")
+            case .failure(let error): onTrouble?("Screenshot nicht lesbar (\((error as NSError).code))")
+            }
+        }
+    }
+
+    private func image(_ data: Data, png: Bool, app: String?) {
+        guard data.count < Self.biggest else { onTrouble?("Bild mit \(data.count / 1_000_000) MB ist zu gross"); return }
+        Task {
+            let made = await Task.detached { () -> (Data, String)? in
+                guard let rep = NSBitmapImageRep(data: data), let out = png ? data : rep.representation(using: .png, properties: [:]) else { return nil }
+                return (out, "\(rep.pixelsWide) × \(rep.pixelsHigh)")
+            }.value
+            if let made { add(.image, made.1, app: app, blob: made.0) } else { onTrouble?("Bild nicht lesbar") }
+        }
+    }
 
     /// Hat der Nutzer das Mitlesen in den Systemeinstellungen unterbunden (macOS 15.4+)? Dann nicht bei jedem Kopieren nachfragen lassen.
     public static var blocked: Bool {
@@ -68,18 +108,19 @@ public struct Clip: Codable, Identifiable, Equatable {
         let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         if types.contains(.fileURL), let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             add(.files, urls.map(\.path).joined(separator: "\n"), app: app)
-        } else if let text = board.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        } else if let text = Self.text(board), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard !Self.isSecret(text) else { return }
             add(.text, text, app: app)
-        } else if let type = [NSPasteboard.PasteboardType.png, .tiff].first(where: types.contains), let data = board.data(forType: type), data.count < Self.biggest {
-            Task {
-                let png = await Task.detached { () -> (Data, String)? in
-                    guard let rep = NSBitmapImageRep(data: data), let out = type == .png ? data : rep.representation(using: .png, properties: [:]) else { return nil }
-                    return (out, "\(rep.pixelsWide) × \(rep.pixelsHigh)")
-                }.value
-                if let png { add(.image, png.1, app: app, blob: png.0) }
-            }
+        } else if let type = [NSPasteboard.PasteboardType.png, .tiff].first(where: types.contains), let data = board.data(forType: type) {
+            image(data, png: type == .png, app: app)
         }
+    }
+
+    /// Manche Programme legen nur formatierten Text oder nur eine Adresse ab. Bilder haben Vorrang vor beidem.
+    private static func text(_ board: NSPasteboard) -> String? {
+        if let plain = board.string(forType: .string) { return plain }
+        guard board.availableType(from: [.png, .tiff]) == nil else { return nil }
+        return board.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil)?.string } ?? board.string(forType: .URL)
     }
 
     /// Passwoerter, Fluechtiges, Selbstgemachtes, und vom iPhone Kopiertes (das zu holen kann Sekunden dauern).
@@ -108,6 +149,7 @@ public struct Clip: Codable, Identifiable, Equatable {
         items.removeAll { $0.id == clip.id }
         items.insert(clip, at: items.firstIndex { $0.at <= clip.at } ?? items.count)
         append(clip)
+        onAdd?(clip.kind)
     }
 
     // MARK: Benutzen

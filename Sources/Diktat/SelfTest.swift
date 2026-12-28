@@ -178,6 +178,23 @@ enum SelfTest {
         put("eins"); put("zwei"); put("geheim", "org.nspasteboard.ConcealedType"); put("selbst", ClipStore.mine.rawValue); put("sk-or-v1-" + String(repeating: "0a", count: 12)); put("ghp_0123456789abcdef0123\n"); put(long); put("eins"); put(long)
         check(store.items.map { $0.text.prefix(4) } == ["lang", "eins", "zwei"], "Kopiertes: \(store.items.map { $0.text.prefix(9) })")
         check(ClipStore(dir).items.map(\.id) == store.items.map(\.id) && store.fullText(store.items[0]) == long, "Kopiertes nach Neustart")
+        // Nur formatiert oder nur als Adresse kopiert, und ein Bild neben einem Verweis: alles kommt an
+        let rtf = NSAttributedString(string: "nur formatiert").rtf(from: NSRange(location: 0, length: 14), documentAttributes: [:])!
+        board.clearContents(); board.setData(rtf, forType: .rtf); store.look(board)
+        check(store.items.first?.text == "nur formatiert", "Kopiertes ohne Klartext"); store.remove(store.items[0])
+        board.clearContents(); board.setString("https://skael.de/", forType: .URL); store.look(board)
+        check(store.items.first?.text == "https://skael.de/", "Kopierte Adresse"); store.remove(store.items[0])
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 7, pixelsHigh: 5, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        func images() -> [String] { for _ in 0..<40 where store.items.first?.kind != .image { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }; return store.items.filter { $0.kind == .image }.map(\.text) }
+        board.clearContents(); board.setData(rep.tiffRepresentation!, forType: .tiff); board.setString("https://skael.de/x.png", forType: .URL); store.look(board)
+        check(images() == ["7 × 5"], "Kopiertes Bild mit Adresse: \(store.items.map(\.text))"); store.remove(store.items[0])
+        let shot = dir.appendingPathComponent("Bildschirmfoto.png"), film = dir.appendingPathComponent("Film.mov")
+        try? rep.representation(using: .png, properties: [:])?.write(to: shot); try? Data([0]).write(to: film)
+        store.shot(film); store.shot(shot)
+        check(images() == ["7 × 5"] && store.image(store.items[0]) != nil, "Screenshot aus einer Datei: \(store.items.map(\.text))"); store.remove(store.items[0])
+        let usual = ["OpenRouter: 18 Wörter aus 6.3 s Audio in 0.8 s", "Einfuegen: com.a, AXTextArea, pasted", "Mikrofon X an nach 0.05 s", "gestartet, 3 Aufnahmen"].map { "2026-12-28T15:46:27Z " + $0 + "\n" }.joined()
+        check(Health.troubles(usual + "2026-12-28T15:46:27Z OpenRouter: Fehler 500\n") == ["2026-12-28T15:46:27Z OpenRouter: Fehler 500"], "Zustand nennt nur Fehler")
+        check(JSONSerialization.isValidJSONObject(Health.state(hurdles: ["x"], copies: true)), "Zustand laesst sich verschicken")
         store.remove(store.items[1])
         check(ClipStore(dir).items.count == 2 && (try? String(contentsOf: dir.appendingPathComponent("verlauf.jsonl"), encoding: .utf8).contains("eins")) == false, "Geloeschtes ist weg")
     }

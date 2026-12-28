@@ -35,7 +35,9 @@ import Security
             defer { busy = false }
             var latest = 0
             do {
-                latest = Int(String(decoding: try await fetch("latest/download/version.txt"), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+                latest = try await number("latest/download")
+                // Vorabversionen bekommt nur, wen der Gastgeber dafuer eingetragen hat. Gibt es gerade keine, zaehlt die normale.
+                if Health.wantsEarly { latest = max(latest, (try? await number("download/vorab")) ?? 0) }
                 guard latest > Self.build, latest != refused else { return }
                 let app = try await Self.unpack(try await fetch("download/v\(latest)/Diktat.zip"))
                 try await Task.detached { try Self.verify(app); try Self.trial(app) }.value
@@ -48,6 +50,10 @@ import Security
                 if case .signer = error { onStuck() }
             } catch { Log.write("Update: \(error.localizedDescription)") }     // kein Netz und Aehnliches: naechste Stunde wieder
         }
+    }
+
+    private func number(_ place: String) async throws -> Int {
+        Int(String(decoding: try await fetch(place + "/version.txt"), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
     }
 
     private func fetch(_ path: String) async throws -> Data {

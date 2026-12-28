@@ -40,7 +40,9 @@ final class App: NSObject, NSApplicationDelegate {
             fix: { [weak self] fix in self?.run(fix) },
             more: { [weak self] in self?.more() },
             close: { [weak self] in self?.notch.close() }))
-        clips.onTrouble = { Log.write("Zwischenablage-Verlauf: \($0)") }
+        clips.onTrouble = { Log.write("Zwischenablage-Verlauf: \($0)"); Health.count(.merkfehler) }
+        clips.onAdd = { [weak self] kind in self?.remembered(kind) }
+        if !clips.items.isEmpty { UserDefaults.standard.set(true, forKey: "kopiertesErklaert") }    // kennt es schon
         if remembersCopies { clips.watch() }
         notch.onOpenChange = { [weak self] open in if open { self?.refresh(deep: true) } }
         fn.onAction = { [weak self] action in self?.handle(action) }
@@ -80,10 +82,10 @@ final class App: NSObject, NSApplicationDelegate {
             self?.notch.notify(.init(tone: .warn, symbol: "arrow.down.circle.fill", title: "Neue Version von Diktat", detail: "Dieses Mal musst du sie einmal selbst laden.",
                                      sticky: true, action: ("Laden", { NSWorkspace.shared.open(Updater.page) })))
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in MainActor.assumeIsolated { self?.updater.check() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in MainActor.assumeIsolated { self?.reportHealth(); self?.updater.check() } }
         // Kein NSBackgroundActivityScheduler: der wartet im Akkubetrieb aufs Ladegeraet, und Updates kaemen dort nie an.
         hourly = .scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh(deep: true, force: true); self?.clips.prune(); self?.updater.check(); self?.fetchModel() }
+            MainActor.assumeIsolated { self?.refresh(deep: true, force: true); self?.clips.prune(); self?.reportHealth(); self?.updater.check(); self?.fetchModel() }
         }
         hourly?.tolerance = 600
         Log.write("gestartet, \(store.items.count) Aufnahmen")
@@ -96,6 +98,8 @@ final class App: NSObject, NSApplicationDelegate {
         refresh(deep: true, force: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in MainActor.assumeIsolated { self?.fetchModel() } }
     }
+
+    private func reportHealth() { Health.send(transcriber, Health.state(hurdles: status.hurdles.map(\.title), copies: remembersCopies)) }
 
     private func fetchModel() {
         guard Setup.done, !Transcriber.hasLocal, !transcriber.metered, transcriber.online,
@@ -165,7 +169,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Fn wurde gedrueckt und kam hier nicht an. Der Monitor hat sie sich da schon zurueckgeholt; erst wenn das nicht haelt (zweimal ohne ein Diktat dazwischen), wird es ein Hinweis.
     private func stolen() {
-        thefts += 1
+        thefts += 1; Health.count(.fnGestohlen)
         let who = Rivals.swallowing()
         Log.write("Fn kam nicht an, zurueckgeholt (\(thefts)). Tasten faengt auch ab: \(who.compactMap(\.bundleIdentifier).joined(separator: ", "))")
         if thefts == 1 { return notch.notify(.init(tone: .good, symbol: "keyboard", title: "Fn zurückgeholt", detail: "Eine andere App hatte die Taste abgefangen. Halt sie noch einmal.")) }
@@ -262,6 +266,7 @@ final class App: NSObject, NSApplicationDelegate {
                 guard let i = rec.segments.firstIndex(where: { $0.start == seg.start }) else { return }
                 rec.segments[i].text = result.text; rec.segments[i].engine = result.engine.rawValue
             }
+            Health.count(result.engine == .cloud ? .cloud : .lokal)
             if result.engine == .cloud, !result.text.isEmpty, hindrances.contains(.offline) { hindrances.removeAll { $0 == .offline }; apply(quiet: true) }
         } catch is CancellationError {
             return
@@ -319,6 +324,7 @@ final class App: NSObject, NSApplicationDelegate {
             if !missing { $0.note = nil }
         }
         if missing {
+            Health.count(.gescheitert)
             notch.notify(.init(tone: .bad, symbol: "waveform.badge.exclamationmark", title: "Transkription fehlgeschlagen",
                                detail: rec.text.isEmpty ? "Dein Audio ist gespeichert." : "Ein Teil fehlt. Dein Audio ist gespeichert.",
                                sticky: true, action: ("Nochmal versuchen", { [weak self] in self?.regenerate(id) })))
@@ -334,12 +340,15 @@ final class App: NSObject, NSApplicationDelegate {
         var notice: NotchNotice
         switch await Paster.deliver(rec.text) {
         case .pasted:
+            Health.count(.eingefuegt)
             guard rec.gap != nil else { return true }
             notice = .init(tone: .good, symbol: "checkmark", title: "Eingefügt")
         case .clipboard(let why):
+            Health.count(.danebengefuegt)
             notice = .init(tone: .warn, symbol: "doc.on.clipboard", title: "Hey, drück Command+V",
                            detail: "Es wurde in dein Clipboard kopiert. \(why).", keys: ["⌘", "V"])
         case .lost:
+            Health.count(.danebengefuegt)
             notice = .init(tone: .bad, symbol: "doc.on.clipboard", title: "Zwischenablage blockiert", detail: "Dein Text steht hier im Verlauf.", sticky: true)
         }
         if let gap = rec.gap {
@@ -499,10 +508,17 @@ final class App: NSObject, NSApplicationDelegate {
         if case .quit = fix { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in MainActor.assumeIsolated { self?.apply(quiet: true) } } }
     }
 
-    /// Kopiertes merken nur, wer es einschaltet. Wer schon einen Verlauf hat, behaelt ihn.
+    /// Kopiertes und Screenshots stehen von Anfang an im Verlauf, bis es jemand abschaltet. Beim ersten Mal sagt Diktat das dazu.
     private var remembersCopies: Bool {
-        get { UserDefaults.standard.object(forKey: "kopiertesMerken") as? Bool ?? !clips.items.isEmpty }
+        get { UserDefaults.standard.object(forKey: "kopiertesMerken") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "kopiertesMerken") }
+    }
+
+    private func remembered(_ kind: Clip.Kind) {
+        Health.count(kind == .image ? .bild : .kopiert)
+        guard !UserDefaults.standard.bool(forKey: "kopiertesErklaert"), !setup.isOpen, live == nil else { return }
+        UserDefaults.standard.set(true, forKey: "kopiertesErklaert")
+        notch.notify(.init(tone: .good, symbol: "doc.on.clipboard", title: "Kopiertes findest du jetzt hier oben", detail: "Auch Screenshots. Es bleibt auf deinem Mac, abschalten kannst du es unter „…“.", sticky: true))
     }
 
     private func more() {
@@ -511,7 +527,7 @@ final class App: NSObject, NSApplicationDelegate {
         for (title, action) in [("Zugang ändern …", #selector(changeAccess)), ("Problem melden …", #selector(reportProblem))] {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
-        let copies = menu.insertItem(withTitle: "Kopiertes merken", action: #selector(toggleCopies), keyEquivalent: "", at: 2)
+        let copies = menu.insertItem(withTitle: "Kopiertes und Screenshots merken", action: #selector(toggleCopies), keyEquivalent: "", at: 2)
         copies.target = self; copies.state = remembersCopies ? .on : .off
         if !Autostart.byScript {
             menu.addItem(.separator())

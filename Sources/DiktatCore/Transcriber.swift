@@ -51,15 +51,21 @@ public final class Transcriber: @unchecked Sendable {
 
     /// Fehlerbericht an den Gastgeber. Zurueck kommt die Nummer, unter der er ihn findet.
     public func report(_ text: String) async throws -> Int {
+        guard let number = try await host("bericht", ["text": text])["nummer"] as? Int else { throw TranscriberError(reason: "Server antwortet ohne Nummer") }
+        return number
+    }
+
+    /// An den Gastgeber, nur mit seiner Einladung.
+    public func host(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
         guard let key = Self.key(), Self.invited else { throw TranscriberError(reason: "Nur mit Einladungscode") }
-        var request = URLRequest(url: Self.base(key).appendingPathComponent("bericht"), timeoutInterval: 15)
+        var request = URLRequest(url: Self.base(key).appendingPathComponent(path), timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["text": text])
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let answer = try await send(request, limit: 15)
-        guard answer.status == 200, let number = answer.json["nummer"] as? Int else { throw TranscriberError(reason: "Server antwortet mit \(answer.status)") }
-        return number
+        guard answer.status == 200 else { throw TranscriberError(reason: "Server antwortet mit \(answer.status)") }
+        return answer.json
     }
     private static let keyFile = env["DIKTAT_KEY_FILE"].map { URL(fileURLWithPath: $0) } ?? Paths.key
 

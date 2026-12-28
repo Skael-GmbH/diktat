@@ -1,0 +1,41 @@
+# Installiert Diktat auf frischen Macs mit der Zeile von der Einladungsseite und prueft, dass macOS nicht warnt.
+name: Installation
+on:
+  workflow_dispatch:
+    inputs: { version: { description: "Kopieren und Screenshots mit diesem Release, etwa v13. Leer: das neueste", default: "" } }
+  release: { types: [published] }
+permissions: { contents: read }
+jobs:
+  los:
+    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27] } }    # xcode-27 laeuft auf macOS 27
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 6
+    steps:
+      - run: |
+          set -eu; sw_vers -productVersion; spctl --status
+          los() { curl -fsSL https://diktat.skael.de/los; }
+          code="dk_$(printf 'P%.0s' $(seq 43))"; d="$HOME/Library/Application Support/Diktat"
+          for mal in erstes zweites; do
+            los | sh -s "$code"; sleep 8
+            pgrep -x Diktat >/dev/null || { echo "FEHLER: Diktat laeuft nicht ($mal Mal)"; exit 1; }
+            ! pgrep -x CoreServicesUIAgent >/dev/null || osascript -e 'tell application "System Events" to get name of every window of process "CoreServicesUIAgent"' || true
+            ! xattr /Applications/Diktat.app | grep -E "quarantine|einladung" || { echo "FEHLER: Vermerk noch da"; exit 1; }
+            [ "$(cat "$d/openrouter.key")" = "$code" ] || { echo "FEHLER: Einladung nicht uebernommen"; exit 1; }
+            echo "ok: $mal Mal"
+          done
+          screencapture -x schirm.png || true
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: { name: "installation-${{ matrix.mac }}", path: schirm.png }
+  kopieren:
+    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27] } }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+      - run: gh release download $VERSION -p Diktat.zip && ditto -x -k Diktat.zip /Applications
+        env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ inputs.version }}" }
+      - run: bash bilder/kopieren.sh
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: { name: "kopieren-${{ matrix.mac }}", path: /tmp/bilder }
