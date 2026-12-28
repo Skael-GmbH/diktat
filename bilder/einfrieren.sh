@@ -13,7 +13,8 @@ mkdir -p "$D"; echo "dk_$(printf 'P%.0s' $(seq 43))" > "$D/openrouter.key"; erla
 (sleep 1; tccutil reset Accessibility de.skael.diktat) & messe "Gegenversuch: Freigabe entzogen, Diktat ist aus" 6 0.3; wait
 erlaube; starte; (sleep 2; /tmp/fenster fn 2) & messe "Fn gehalten" 8 0.5; wait
 if [ $neu = 1 ]; then
-  pkill -x Diktat; sleep 1; t 30 open -n -g /Applications/Diktat.app --args --haengen; sleep 1.5; /tmp/fenster taps | grep "Diktat schluckt"; (sleep 1; /tmp/fenster fn 1) & messe "Haupt-Thread haengt" 4 0.3; wait; sleep 3
+  launchctl bootout gui/$(id -u)/de.skael.diktat; pkill -x Diktat; sleep 1    # sonst startet macOS es neu, und zwei Diktats streiten sich um Fn
+  t 30 open -n -g /Applications/Diktat.app --args --haengen; sleep 1.5; /tmp/fenster taps | grep "Diktat schluckt"; (sleep 1; /tmp/fenster fn 1) & messe "Haupt-Thread haengt" 4 0.3; wait; sleep 3
   t 30 open -n -g -W /Applications/Diktat.app --args --dieb /tmp/dieb.txt; cat /tmp/dieb.txt; grep -q ^ok /tmp/dieb.txt || schlecht=1; starte
 else    # bis v12 hing der Abgriff am Haupt-Thread: anhalten kommt aufs selbe heraus
   p=$(pgrep -x Diktat); (sleep 2; kill -STOP "$p"; sleep 1; /tmp/fenster fn 1; sleep 8; kill -CONT "$p") & messe "Diktat haengt" 13 1.5; wait

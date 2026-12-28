@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import UniformTypeIdentifiers
 
 /// Etwas, das kopiert wurde. Lange Texte und Bilder liegen als eigene Datei daneben, `text` ist dann nur die Vorschau.
@@ -18,7 +19,7 @@ public struct Clip: Codable, Identifiable, Equatable {
 @MainActor public final class ClipStore: ObservableObject {
     @Published public private(set) var items: [Clip] = []    // neueste zuerst
     /// Selbst Hineingelegtes traegt diese Marke und wird nicht noch einmal aufgenommen.
-    public static let mine = NSPasteboard.PasteboardType("de.skael.diktat")
+    public nonisolated static let mine = NSPasteboard.PasteboardType("de.skael.diktat")
     static let preview = 2000, imageDays = 30.0, biggest = 200_000_000    // roh: ein 6K-Schirm hat als TIFF 80 MB, als PNG dann wenige
 
     public var onTrouble: ((String) -> Void)?
@@ -28,8 +29,11 @@ public struct Clip: Codable, Identifiable, Equatable {
     private var timer: Timer?
     private var shots: NSMetadataQuery?
     private var folder: FSEventStreamRef?
+    private var folders: Set<String> = [], beat = 0
+    public private(set) var denied = false    // macOS laesst Diktat nicht in den Ordner der Screenshots
     private var taken: Set<String> = []       // schon uebernommen, denn Ordner und Spotlight melden beide
-    private var seen = -1
+    private var seen = -1, tries = 0
+    private var latest: (id: String, size: String, hash: SHA256Digest, at: Date, file: Bool)?    // Manche Programme kopieren ein Bild und legen es auch als Datei ab
 
     public init(_ dir: URL) {
         self.dir = dir
@@ -43,8 +47,8 @@ public struct Clip: Codable, Identifiable, Equatable {
     public func watch() {
         guard timer == nil else { return }
         seen = NSPasteboard.general.changeCount
-        let t = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.look(.general) } }
-        t.tolerance = 0.3
+        let t = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.poll() } }
+        t.tolerance = 0.1
         RunLoop.main.add(t, forMode: .common)
         timer = t
         watchShots()
@@ -56,7 +60,10 @@ public struct Clip: Codable, Identifiable, Equatable {
     /// und meldet neue von selbst. Erst beim Lesen des ersten fragt macOS einmal, ob Diktat in den Ordner darf.
     private func watchShots() {
         let q = NSMetadataQuery()
-        q.predicate = NSPredicate(format: "kMDItemIsScreenCapture == 1 AND kMDItemFSCreationDate >= %@", Date() as NSDate)
+        q.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "kMDItemFSCreationDate >= %@", Date() as NSDate),
+            NSCompoundPredicate(orPredicateWithSubpredicates: [NSPredicate(format: "kMDItemIsScreenCapture == 1")] + Self.tools.map { NSPredicate(format: "kMDItemFSName BEGINSWITH %@", $0) }),
+        ])
         q.searchScopes = [NSMetadataQueryLocalComputerScope]
         NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidUpdate, object: q, queue: .main) { [weak self] note in
             let new = (note.userInfo?[NSMetadataQueryUpdateAddedItemsKey] as? [NSMetadataItem] ?? []).compactMap { $0.value(forAttribute: NSMetadataItemPathKey) as? String }
@@ -67,10 +74,15 @@ public struct Clip: Codable, Identifiable, Equatable {
         watchFolder()
     }
 
+    private static func places() -> Set<String> {
+        let all = [UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location"), UserDefaults(suiteName: "pl.maketheweb.cleanshotx")?.string(forKey: "exportPath"), "~/Desktop"]
+        return Set(all.compactMap { $0.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).resolvingSymlinksInPath().path } })
+    }
+
     /// Auf einem neuen Mac haengt Spotlight Stunden nach, und mancher hat es aus. Der Ordner selbst meldet sofort und ohne Freigabe.
     private func watchFolder() {
-        let set = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location") ?? "~/Desktop"
-        let path = URL(fileURLWithPath: (set as NSString).expandingTildeInPath).resolvingSymlinksInPath().path
+        folder.map { FSEventStreamStop($0); FSEventStreamInvalidate($0); FSEventStreamRelease($0) }; folder = nil
+        folders = Self.places()
         var me = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
         guard let stream = FSEventStreamCreate(nil, { _, info, _, paths, _, _ in
             let store = Unmanaged<ClipStore>.fromOpaque(info!).takeUnretainedValue()
@@ -78,42 +90,78 @@ public struct Clip: Codable, Identifiable, Equatable {
             guard !new.isEmpty else { return }
             // Erst der Name, dann die Marke in der Datei: Schon der Blick hinein kann macOS fragen lassen.
             Task.detached {
-                for path in new where getxattr(path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) > 0 { await store.shot(URL(fileURLWithPath: path)) }
+                for path in new where ClipStore.fresh(path) {
+                    let marked = getxattr(path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) > 0, locked = !marked && errno == EPERM
+                    if marked || locked || ClipStore.byTool(path) { await store.shot(URL(fileURLWithPath: path)) }    // gesperrt: `shot` sagt, woran es liegt
+                }
             }
-        }, &me, [path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3,
+        }, &me, Array(folders) as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3,
            FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer)) else { return }
         FSEventStreamSetDispatchQueue(stream, .main); FSEventStreamStart(stream)
         folder = stream
     }
 
-    /// „Bildschirmfoto 2026-12-28 um 17.22.51.png“: Datum und Uhrzeit stehen in jeder Sprache so da.
+    /// „Bildschirmfoto 2026-12-28 um 17.22.51.png“: Datum und Uhrzeit stehen in jeder Sprache so da. Andere Programme erkennt man am Namen.
     public nonisolated static func looksLikeShot(_ path: String) -> Bool {
         let name = (path as NSString).lastPathComponent
-        return !name.hasPrefix(".") && name.range(of: #"\d{4}-\d{2}-\d{2}\D.*\d{1,2}\.\d{2}\.\d{2}\D.*$"#, options: .regularExpression) != nil
+        return !name.hasPrefix(".") && (byTool(path) || name.range(of: #"\d{4}-\d{2}-\d{2}\D.*\d{1,2}\.\d{2}\.\d{2}\D.*$"#, options: .regularExpression) != nil)
     }
+
+    /// Umbenannt, bearbeitet oder verschoben meldet der Ordner auch. Gemeint ist nur, was gerade entstand.
+    private nonisolated static func fresh(_ path: String) -> Bool {
+        guard let made = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.creationDateKey]).creationDate else { return false }
+        return Date().timeIntervalSince(made) < 60
+    }
+
+    /// Sie setzen die Marke von macOS nicht. „SCR-“ ist Shottr.
+    nonisolated static let tools = ["CleanShot ", "SCR-", "Shottr", "Snagit", "Monosnap", "Xnapper", "Lightshot", "Skitch", "Capto", "Flameshot", "Gyazo", "Zight"]
+    nonisolated static func byTool(_ path: String) -> Bool { let name = (path as NSString).lastPathComponent; return tools.contains { name.hasPrefix($0) } }
 
     public func shot(_ url: URL) {
-        guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else { return }    // auch Bildschirmvideos tragen die Marke
-        guard taken.insert(url.path).inserted else { return }
+        // Auch Bildschirmvideos tragen die Marke.
+        guard let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) || type.conforms(to: .pdf), taken.insert(url.path).inserted else { return }
         Task {
-            // Nicht auf dem Haupt-Thread: Das Lesen wartet, solange die Frage von macOS offen ist.
-            let got = await Task.detached { () -> Result<Data, Error> in Result { try Data(contentsOf: url) } }.value
-            switch got {
-            case .success(let data): image(data, png: url.pathExtension.lowercased() == "png", app: "com.apple.screenshot.launcher")
-            case .failure(let error): onTrouble?("Screenshot nicht lesbar (\((error as NSError).code))")
+            // Nicht auf dem Haupt-Thread: Das Lesen wartet, solange die Frage von macOS offen ist. Mancher schreibt noch, waehrend die Datei schon da ist.
+            for pause in [0, 0.5, 1.5] {
+                try? await Task.sleep(for: .seconds(pause))
+                let got = await Task.detached { () -> Result<Data, Error> in Result { try Data(contentsOf: url) } }.value
+                switch got {
+                case .success(let data): denied = false; if await image(data, app: "com.apple.screenshot.launcher", file: true) { return }
+                case .failure(let error):
+                    taken.remove(url.path); denied = (error as? CocoaError)?.code == .fileReadNoPermission
+                    onTrouble?("Screenshot nicht lesbar (\((error as NSError).code))"); return
+                }
             }
+            onTrouble?("Screenshot ist kein Bild (.\(url.pathExtension))")
         }
     }
 
-    private func image(_ data: Data, png: Bool, app: String?) {
-        guard data.count < Self.biggest else { onTrouble?("Bild mit \(data.count / 1_000_000) MB ist zu gross"); return }
-        Task {
-            let made = await Task.detached { () -> (Data, String)? in
-                guard let rep = NSBitmapImageRep(data: data), let out = png ? data : rep.representation(using: .png, properties: [:]) else { return nil }
-                return (out, "\(rep.pixelsWide) × \(rep.pixelsHigh)")
-            }.value
-            if let made { add(.image, made.1, app: app, blob: made.0) } else { onTrouble?("Bild nicht lesbar") }
+    /// Jedes Format, das macOS kennt, wird ein PNG. false = kein Bild.
+    @discardableResult private func image(_ data: Data, app: String?, file: Bool = false) async -> Bool {
+        guard data.count < Self.biggest else { onTrouble?("Bild mit \(data.count / 1_000_000) MB ist zu gross"); return true }
+        guard let made = await Task.detached(operation: { Self.png(data).map { ($0.0, $0.1, SHA256.hash(data: $0.0)) } }).value else { return false }
+        if let last = latest, last.hash == made.2 || (last.size == made.1 && last.file != file && Date().timeIntervalSince(last.at) < 5), var old = items.first(where: { $0.id == last.id }) {
+            old.at = Date(); put(old)
+            return true
         }
+        add(.image, made.1, app: app, blob: made.0)
+        if let new = items.first(where: { $0.kind == .image }) { latest = (new.id, made.1, made.2, Date(), file) }
+        return true
+    }
+
+    private nonisolated static func png(_ data: Data) -> (Data, String)? {
+        var rep = NSBitmapImageRep(data: data)
+        if rep == nil, data.starts(with: Data("%PDF".utf8)), let page = NSPDFImageRep(data: data), page.bounds.width >= 1, page.bounds.height >= 1 {
+            // Eine Seite in doppelter Groesse, damit Text lesbar bleibt.
+            let k = min(2, 8000 / max(page.bounds.width, page.bounds.height)), size = NSSize(width: page.bounds.width * k, height: page.bounds.height * k)
+            rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            guard let rep, let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
+            NSColor.white.setFill(); NSRect(origin: .zero, size: size).fill(); page.draw(in: NSRect(origin: .zero, size: size))
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        guard let rep, let out = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? data : rep.representation(using: .png, properties: [:]) else { return nil }
+        return (out, "\(rep.pixelsWide) × \(rep.pixelsHigh)")
     }
 
     /// Hat der Nutzer das Mitlesen in den Systemeinstellungen unterbunden (macOS 15.4+)? Dann nicht bei jedem Kopieren nachfragen lassen.
@@ -129,32 +177,91 @@ public struct Clip: Codable, Identifiable, Equatable {
         return s.range(of: key, options: .regularExpression) != nil
     }
 
-    public func look(_ board: NSPasteboard) {
+    // MARK: Lesen
+
+    enum Found: Equatable { case none, skip, text(String), files([String]), image(Data), picture(URL) }
+
+    /// Immer auf dem Haupt-Thread: Zwei Faeden an einer Zwischenablage stuerzen in AppKit ab (gemessen, `_updateTypeCacheIfNeeded`).
+    private func poll() {
+        beat += 1
+        if beat % 150 == 0, folder != nil, Self.places() != folders { watchFolder() }    // Screenshot-Ordner umgestellt
+        let board = NSPasteboard.general, count = board.changeCount
+        guard count != seen else { return }
+        guard !Self.blocked else { seen = count; return }
+        let (found, types) = Self.read(board)
+        // Leer heisst oft nur: noch nicht fertig. Manche leeren zuerst und legen dann ab, ohne dass der Zaehler noch einmal steigt.
+        if found == .none, tries < 8 { tries += 1; return }
+        tries = 0; seen = count
+        if found == .none, !types.isEmpty { onTrouble?("Kopiertes nicht erkannt: \(types.filter { !$0.hasPrefix("dyn.") }.prefix(8).joined(separator: ", "))") }
+        let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        Task { await take(found, app) }
+    }
+
+    /// Dasselbe an Ort und Stelle, fuer den Selbsttest.
+    public func look(_ board: NSPasteboard) async {
         guard board.changeCount != seen else { return }
         seen = board.changeCount
-        let types = board.types ?? []
-        guard !types.isEmpty, !types.contains(where: Self.skip.contains), !Self.blocked else { return }
-        let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        if types.contains(.fileURL), let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            add(.files, urls.map(\.path).joined(separator: "\n"), app: app)
-        } else if let text = Self.text(board), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            guard !Self.isSecret(text) else { return }
-            add(.text, text, app: app)
-        } else if let type = [NSPasteboard.PasteboardType.png, .tiff].first(where: types.contains), let data = board.data(forType: type) {
-            image(data, png: type == .png, app: app)
+        await take(Self.read(board).0, NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+    }
+
+    private func take(_ found: Found, _ app: String?) async {
+        switch found {
+        case .none, .skip: break
+        case .files(let paths): add(.files, paths.joined(separator: "\n"), app: app)
+        case .text(let text): if !Self.isSecret(text) { add(.text, text, app: app) }
+        case .image(let data): if await !image(data, app: app) { onTrouble?("Bild nicht lesbar") }
+        case .picture(let url):
+            let data = await Task.detached { try? Data(contentsOf: url) }.value
+            if let data, await image(data, app: app) { return }
+            add(.files, url.path, app: app)
         }
     }
 
-    /// Manche Programme legen nur formatierten Text oder nur eine Adresse ab. Bilder haben Vorrang vor beidem.
-    private static func text(_ board: NSPasteboard) -> String? {
-        if let plain = board.string(forType: .string) { return plain }
-        guard board.availableType(from: [.png, .tiff]) == nil else { return nil }
-        return board.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil)?.string } ?? board.string(forType: .URL)
+    nonisolated static func read(_ board: NSPasteboard) -> (Found, [String]) {
+        let types = board.types ?? [], names = types.map(\.rawValue)
+        guard !types.isEmpty else { return (.none, []) }
+        guard !types.contains(where: skip.contains) else { return (.skip, names) }
+        let urls = types.contains(.fileURL) ? board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] : []
+        if let only = urls.first, urls.count == 1, fleeting(only.path), UTType(filenameExtension: only.pathExtension)?.conforms(to: .image) == true {
+            return (.picture(only), names)    // Screenshot-Programme raeumen ihre Zwischendatei wieder weg
+        }
+        if !urls.isEmpty { return (.files(urls.map(\.path)), names) }
+        let auto = types.contains(.init("org.nspasteboard.AutoGeneratedType"))
+        let picture = pictures.first(where: types.contains)
+        let plain = (board.pasteboardItems ?? []).compactMap { $0.string(forType: .string) }.joined(separator: "\n")
+        if !auto, !blank(plain), picture == nil || !address(plain) { return (.text(plain), names) }    // Tabellen legen neben den Text auch ein Bild davon
+        if let picture, let data = board.data(forType: picture) { return (.image(data), names) }
+        guard !auto else { return (.skip, names) }
+        // Nur formatiert, oder nur eine Adresse
+        let rich = board.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil)?.string } ?? board.data(forType: .rtfd).flatMap { NSAttributedString(rtfd: $0, documentAttributes: nil)?.string }
+        for text in [rich, board.string(forType: .html).map(bare), board.string(forType: .URL), board.string(forType: .init("public.utf16-plain-text"))] {
+            if let text, !blank(text) { return (.text(text), names) }
+        }
+        // Auf einer Seite nur ein Bild markiert: Es liegt nur als Verweis da.
+        if let html = board.string(forType: .html), let hit = html.range(of: #"(?i)<img\b[^>]*?\bsrc="https?://[^"]+"#, options: .regularExpression) {
+            return (.text(bare(String(html[html[hit].range(of: "src=\"", options: [.backwards, .caseInsensitive])!.upperBound..<hit.upperBound]))), names)
+        }
+        // Leerzeichen kopiert, oder ein Objekt aus Figma und Verwandten: da ist nichts zu zeigen.
+        return (types.contains(.string) || types.contains(.html) ? .skip : .none, names)
     }
 
-    /// Passwoerter, Fluechtiges, Selbstgemachtes, und vom iPhone Kopiertes (das zu holen kann Sekunden dauern).
-    private static let skip: Set<NSPasteboard.PasteboardType> = [
-        mine, .init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.TransientType"), .init("org.nspasteboard.AutoGeneratedType"),
+    private nonisolated static let pictures: [NSPasteboard.PasteboardType] = [.png, .tiff, .init("public.jpeg"), .init("public.heic"), .init("org.webmproject.webp"), .init("com.compuserve.gif"), .pdf]
+    private nonisolated static func blank(_ s: String) -> Bool { s.allSatisfy { $0.isWhitespace || $0 == "\u{FFFC}" } }
+    private nonisolated static func address(_ s: String) -> Bool { !s.contains(where: \.isWhitespace) && s.range(of: #"^(https?|data|file|blob):"#, options: .regularExpression) != nil }
+    /// Nicht ganz ~/Library: Dort liegen auch iCloud und Google Drive, und in fremde Container zu sehen laesst macOS fragen.
+    public nonisolated static func fleeting(_ path: String) -> Bool { ["/Library/Application Support/", "/Library/Caches/", "/var/folders/", "/tmp/"].contains(where: path.contains) }
+
+    /// HTML ohne WebKit: Das waere langsam und luede fremde Bilder nach.
+    nonisolated static func bare(_ html: String) -> String {
+        let text = html.replacingOccurrences(of: #"(?is)<(style|script|head)\b.*?</\1>|<!--.*?-->"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)<br\s*/?>|</(p|div|li|tr|h\d)>"#, with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+        return ((CFXMLCreateStringByUnescapingEntities(nil, text as CFString, nil) as String?) ?? text).replacingOccurrences(of: "&nbsp;", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Passwoerter, Fluechtiges, Selbstgemachtes, und vom iPhone Kopiertes: Schon das Hinsehen wuerde es herueberholen, mit einem Fenster von macOS.
+    private nonisolated static let skip: Set<NSPasteboard.PasteboardType> = [
+        mine, .init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.TransientType"),
         .init("com.agilebits.onepassword"), .init("com.apple.is-remote-clipboard"),
     ]
 

@@ -40,7 +40,7 @@ final class App: NSObject, NSApplicationDelegate {
             fix: { [weak self] fix in self?.run(fix) },
             more: { [weak self] in self?.more() },
             close: { [weak self] in self?.notch.close() }))
-        clips.onTrouble = { Log.write("Zwischenablage-Verlauf: \($0)"); Health.count(.merkfehler) }
+        clips.onTrouble = { [weak self] in Log.write("Zwischenablage-Verlauf: \($0)"); Health.count(.merkfehler); self?.refresh(deep: false) }
         clips.onAdd = { [weak self] kind in self?.remembered(kind) }
         if !clips.items.isEmpty { UserDefaults.standard.set(true, forKey: "kopiertesErklaert") }    // kennt es schon
         if remembersCopies { clips.watch() }
@@ -595,6 +595,7 @@ final class App: NSObject, NSApplicationDelegate {
             all.append(Hurdle(title: "Fn-Taste nicht verbunden", detail: AccessGuide.viaPicker ? "Gib Diktat in der Liste für alle Apps frei, nicht nur für einzelne." : "Schalte Diktat unter „\(AccessGuide.listName)“ einmal aus und wieder ein.",
                               fix: Permissions.accessPage, blocking: false))
         }
+        if remembersCopies, let hurdle = Permissions.shots(clips.denied) { all.append(hurdle) }
         if rival?.app?.isTerminated == true { rival = nil }
         if let rival {
             let name = rival.app?.localizedName

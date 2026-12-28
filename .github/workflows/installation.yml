@@ -30,17 +30,17 @@ jobs:
         with: { name: "installation-${{ matrix.mac }}", path: schirm.png }
   kopieren:
     if: ${{ inputs.nur != 'einfrieren' }}
-    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27] } }
+    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: [kopieren, programme] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
       - run: gh release download $VERSION -p Diktat.zip && ditto -x -k Diktat.zip /Applications
         env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ inputs.version }}" }
-      - run: bash bilder/kopieren.sh
+      - run: bash bilder/${{ matrix.was }}.sh
       - if: always()
         uses: actions/upload-artifact@v5
-        with: { name: "kopieren-${{ matrix.mac }}", path: /tmp/bilder }
+        with: { name: "${{ matrix.was }}-${{ matrix.mac }}", path: /tmp/bilder }
   einfrieren:
     if: ${{ inputs.version && inputs.nur != 'kopieren' }}
     strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27] } }

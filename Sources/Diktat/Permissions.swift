@@ -127,6 +127,11 @@ struct Hurdle: Equatable {
                                 fix: page("com.apple.settings.PrivacySecurity.extension?Privacy_Pasteboard"), blocking: false)
     }
 
+    static func shots(_ denied: Bool) -> Hurdle? {
+        !denied ? nil : Hurdle(title: "Screenshots fehlen im Verlauf", detail: "Schalte bei Diktat den Ordner ein, in dem sie liegen.",
+                               fix: page("com.apple.settings.PrivacySecurity.extension?Privacy_FilesAndFolders"), blocking: false)
+    }
+
     static func disk(_ free: Int64) -> Hurdle? {
         free >= 500_000_000 ? nil : Hurdle(title: "Festplatte fast voll",
                                            detail: "Noch \(free / 1_000_000) MB frei. Eine Minute Aufnahme braucht 2 MB.",

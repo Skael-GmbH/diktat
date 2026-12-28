@@ -175,24 +175,63 @@ enum SelfTest {
         func put(_ s: String, _ extra: String? = nil) {
             board.clearContents(); board.setString(s, forType: .string)
             if let extra { board.addTypes([.init(extra)], owner: nil) }
-            store.look(board)
+            look()
         }
+        func look() { var done = false; Task { @MainActor in await store.look(board); done = true }; while !done { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) } }
         put("eins"); put("zwei"); put("geheim", "org.nspasteboard.ConcealedType"); put("selbst", ClipStore.mine.rawValue); put("sk-or-v1-" + String(repeating: "0a", count: 12)); put("ghp_0123456789abcdef0123\n"); put(long); put("eins"); put(long)
         check(store.items.map { $0.text.prefix(4) } == ["lang", "eins", "zwei"], "Kopiertes: \(store.items.map { $0.text.prefix(9) })")
         check(ClipStore(dir).items.map(\.id) == store.items.map(\.id) && store.fullText(store.items[0]) == long, "Kopiertes nach Neustart")
-        // Nur formatiert oder nur als Adresse kopiert, und ein Bild neben einem Verweis: alles kommt an
-        let rtf = NSAttributedString(string: "nur formatiert").rtf(from: NSRange(location: 0, length: 14), documentAttributes: [:])!
-        board.clearContents(); board.setData(rtf, forType: .rtf); store.look(board)
-        check(store.items.first?.text == "nur formatiert", "Kopiertes ohne Klartext"); store.remove(store.items[0])
-        board.clearContents(); board.setString("https://skael.de/", forType: .URL); store.look(board)
-        check(store.items.first?.text == "https://skael.de/", "Kopierte Adresse"); store.remove(store.items[0])
+        // So legen Programme ihr Kopiertes wirklich ab: was, und was im Verlauf stehen soll (nil = nichts)
         let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 7, pixelsHigh: 5, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         func images() -> [String] { for _ in 0..<40 where store.items.first?.kind != .image { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }; return store.items.filter { $0.kind == .image }.map(\.text) }
-        board.clearContents(); board.setData(rep.tiffRepresentation!, forType: .tiff); board.setString("https://skael.de/x.png", forType: .URL); store.look(board)
-        check(images() == ["7 × 5"], "Kopiertes Bild mit Adresse: \(store.items.map(\.text))"); store.remove(store.items[0])
+        let png = rep.representation(using: .png, properties: [:])!, tiff = rep.tiffRepresentation!, styled = NSAttributedString(string: "formatiert"), all = NSRange(location: 0, length: 10)
+        let rtf = styled.rtf(from: all, documentAttributes: [:])!, rtfd = styled.rtfd(from: all, documentAttributes: [:])!
+        let page = NSMutableData(); var box = CGRect(x: 0, y: 0, width: 30, height: 20)
+        let pdf = CGContext(consumer: CGDataConsumer(data: page)!, mediaBox: &box, nil)!; pdf.beginPDFPage(nil); pdf.fill([box]); pdf.endPDFPage(); pdf.closePDF()
+        func other(_ type: String) -> Data { let d = NSMutableData(), to = CGImageDestinationCreateWithData(d, type as CFString, 1, nil)!; CGImageDestinationAddImage(to, rep.cgImage!, nil); CGImageDestinationFinalize(to); return d as Data }
+        let pad = dir.appendingPathComponent("CleanShot 2026-12-28 at 17.22.51@2x.png"); try? png.write(to: pad)
+        func t(_ s: String) -> Data { Data(s.utf8) }
+        let cases: [(String, [[String: Data]], String?)] = [
+            ("Texteditor", [["public.utf8-plain-text": t("a\nb"), "public.rtf": rtf]], "a\nb"),
+            ("Word", [["public.utf8-plain-text": t("Absatz"), "public.rtf": rtf, "public.html": t("<p>Absatz</p>"), "com.adobe.pdf": page as Data]], "Absatz"),
+            ("Excel, Text und Bild davon", [["public.utf8-plain-text": t("1\t2\r3\t4"), "public.html": t("<table>"), "public.png": png, "com.adobe.pdf": page as Data]], "1\t2\r3\t4"),
+            ("Chrome, Text", [["public.utf8-plain-text": t("Hallo"), "public.html": t("<b>Hallo</b>"), "org.chromium.source-url": t("https://skael.de")]], "Hallo"),
+            ("Chrome, Bild", [["public.png": png, "public.html": t("<img src=x>")]], "7 × 5"),
+            ("Safari, Bild mit Adresse", [["public.tiff": tiff, "public.url": t("https://skael.de/x.png"), "public.utf8-plain-text": t("https://skael.de/x.png")]], "7 × 5"),
+            ("Adresse allein", [["public.url": t("https://skael.de/")]], "https://skael.de/"),
+            ("nur RTF", [["public.rtf": rtf]], "formatiert"), ("nur RTFD", [["com.apple.flat-rtfd": rtfd]], "formatiert"),
+            ("nur HTML", [["public.html": t("<style>p{}</style><p>Grüße&nbsp;&amp;&#32;mehr</p><p>zwei</p>")]], "Grüße & mehr\nzwei"),
+            ("mehrere Teile", [["public.utf8-plain-text": t("eins")], ["public.utf8-plain-text": t("zwei")]], "eins\nzwei"),
+            ("Emoji und Arabisch", [["public.utf8-plain-text": t("👩‍👩‍👧 مرحبا")]], "👩‍👩‍👧 مرحبا"),
+            ("JPEG", [["public.jpeg": other("public.jpeg")]], "7 × 5"), ("GIF", [["com.compuserve.gif": other("com.compuserve.gif")]], "7 × 5"), ("HEIC", [["public.heic": other("public.heic")]], "7 × 5"),
+            ("PDF aus Vorschau", [["com.adobe.pdf": page as Data]], "60 × 40"),
+            ("Figma-Objekt", [["public.html": t("<meta charset='utf-8'><span data-metadata=\"x\"></span>")]], nil),
+            ("Webseite, nur ein Bild markiert", [["public.html": t("<img alt=\"a\" src=\"https://skael.de/a.png?x=1&amp;y=2\" width=3>")]], "https://skael.de/a.png?x=1&y=2"),
+            ("nur Leerzeichen", [["public.utf8-plain-text": t("  \n")]], nil),
+            ("kaputtes Bild", [["public.png": t("kein Bild")]], nil),
+            ("vom iPhone", [["public.utf8-plain-text": t("fern"), "com.apple.is-remote-clipboard": t("")]], nil),
+            ("Text aus einem Hilfsprogramm", [["public.utf8-plain-text": t("auto"), "org.nspasteboard.AutoGeneratedType": t("")]], nil),
+            ("Bild aus einem Hilfsprogramm", [["public.png": png, "org.nspasteboard.AutoGeneratedType": t("")]], "7 × 5"),
+            ("Datei aus dem Finder", [["public.file-url": t("file:///Users/Shared/Rechnung%201.pdf"), "public.utf8-plain-text": t("Rechnung 1.pdf")]], "/Users/Shared/Rechnung 1.pdf"),
+            ("zwei Dateien", [["public.file-url": t("file:///Users/Shared/a.png")], ["public.file-url": t("file:///Users/Shared/b.png")]], "/Users/Shared/a.png\n/Users/Shared/b.png"),
+            ("CleanShot, Zwischendatei", [["public.file-url": Data(pad.absoluteString.utf8)]], "7 × 5"),
+        ]
+        for (name, parts, want) in cases {
+            let before = store.items.count
+            board.clearContents()
+            board.writeObjects(parts.map { part in let item = NSPasteboardItem(); for (type, data) in part { item.setData(data, forType: .init(type)) }; return item })
+            look()
+            let got = store.items.count > before ? store.items[0].text : nil
+            check(got == want, "Kopiert aus \(name): \(got ?? "nichts")")
+            if got != nil { store.remove(store.items[0]) }
+        }
+        check(ClipStore.fleeting("/Users/x/Library/Application Support/CleanShot/media/a.png") && !ClipStore.fleeting("/Users/x/Library/Mobile Documents/com~apple~CloudDocs/a.png") && !ClipStore.fleeting("/Users/x/Library/CloudStorage/GoogleDrive/a.png"), "Bild in iCloud bleibt eine Datei")
+        // Erst kopiert, gleich darauf auch als Datei abgelegt: ein Eintrag
+        board.clearContents(); board.setData(png, forType: .png); look(); store.shot(pad); RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        check(images() == ["7 × 5"], "Bild kopiert und gespeichert: \(images())"); store.remove(store.items[0])
         let shot = dir.appendingPathComponent("Bildschirmfoto.png"), film = dir.appendingPathComponent("Film.mov")
         try? rep.representation(using: .png, properties: [:])?.write(to: shot); try? Data([0]).write(to: film)
-        check(["Bildschirmfoto 2026-12-28 um 17.22.51.png", "Screenshot 2026-12-28 at 4.22.51\u{202F}PM.png", "Capture d’écran 2026-12-28 à 17.22.51 (2).png"].allSatisfy(ClipStore.looksLikeShot)
+        check(["Bildschirmfoto 2026-12-28 um 17.22.51.png", "Screenshot 2026-12-28 at 4.22.51\u{202F}PM.png", "Capture d’écran 2026-12-28 à 17.22.51 (2).png", pad.path, "SCR-20261228-qwer.png"].allSatisfy(ClipStore.looksLikeShot)
               && !["Rechnung 2026-12-28.pdf", ".Screenshot 2026-12-28 at 4.22.51 PM.png-x1", "Urlaub.png"].contains(where: ClipStore.looksLikeShot), "Name eines Screenshots")
         store.shot(film); store.shot(shot); store.shot(shot)
         check(images() == ["7 × 5"] && store.image(store.items[0]) != nil, "Screenshot aus einer Datei: \(store.items.map(\.text))"); store.remove(store.items[0])
