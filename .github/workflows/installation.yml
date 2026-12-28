@@ -3,10 +3,11 @@ name: Installation
 on:
   workflow_dispatch:
     inputs: { version: { description: "Kopieren und Screenshots mit diesem Release, etwa v13. Leer: das neueste", default: "" } }
-  release: { types: [published] }
+  release: { types: [released] }    # nicht bei Vorabversionen
 permissions: { contents: read }
 jobs:
   los:
+    if: ${{ !inputs.version }}
     strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27] } }    # xcode-27 laeuft auf macOS 27
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 6
@@ -30,7 +31,7 @@ jobs:
   kopieren:
     strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27] } }
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 6
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
       - run: gh release download $VERSION -p Diktat.zip && ditto -x -k Diktat.zip /Applications
