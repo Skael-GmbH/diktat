@@ -121,6 +121,20 @@ final class FnMonitor {
         }
     }
 
+    private var listening: Bool { gesture.state != .idle || quiet != nil }
+
+    /// Ohne Freigabe laesst macOS den Abgriff stehen, gibt ihm aber nichts mehr: Tastatur und Maus sind tot, bis er weg ist (gemessen
+    /// auf 15, 26 und 27). Darum sofort nachsehen, wenn sich an der Liste etwas aendert. Nur `tccutil reset` meldet sich nicht, und
+    /// `AXIsProcessTrusted` sagt dann weiter ja: Wer es aufruft, baut vorher ab.
+    func recheck() { there { _ = self.allowed() } }
+
+    private func allowed() -> Bool {
+        guard tap != nil, !AXIsProcessTrusted() else { return tap != nil }
+        disconnect()
+        DispatchQueue.main.async { [weak self] in self?.onLost?() }
+        return false
+    }
+
     private func disconnect() {
         if gesture.state != .idle { emit(.stop) }    // sonst liefe die Aufnahme ohne Taste endlos weiter
         quiet?.invalidate(); quiet = nil; ateEnter = false; resting = false
@@ -131,19 +145,17 @@ final class FnMonitor {
     /// true = Ereignis verschlucken, damit macOS nicht Emoji-Fenster oder Tastaturwechsel oeffnet.
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            // Ohne Freigabe wieder einschalten hiesse: Der Mac nimmt keine Eingabe mehr an, bis Diktat beendet ist.
-            guard CGPreflightPostEventAccess(), AXIsProcessTrusted() else {
-                disconnect(); DispatchQueue.main.async { self.onLost?() }
-                return false
-            }
-            guard !resting else { return false }
+            guard allowed(), !resting else { return false }
+            // Die Meldung kommt auch, wenn `watchKeys` selbst abschaltet. Dann gibt es nichts zu tun.
+            let slow = type == .tapDisabledByTimeout
+            guard slow || !(tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? true) || listening != (keys.map { CGEvent.tapIsEnabled(tap: $0) } ?? false) else { return false }
+            if slow { Log.write("macOS war der Tasten-Abgriff zu langsam, kurze Pause") }
             resting = true
-            Log.write("Tasten-Abgriff von macOS abgeschaltet (\(type == .tapDisabledByTimeout ? "zu langsam" : "Eingabe"))")
-            later(type == .tapDisabledByTimeout ? 1 : 0.05) { [weak self] in
+            later(slow ? 1 : 0.02) { [weak self] in
                 guard let self else { return }
                 self.resting = false
                 if let tap = self.tap { CGEvent.tapEnable(tap: tap, enable: true) }
-                if let keys = self.keys, self.gesture.state != .idle || self.quiet != nil { CGEvent.tapEnable(tap: keys, enable: true) }
+                if let keys = self.keys, self.listening { CGEvent.tapEnable(tap: keys, enable: true) }
             }
             return false
         }

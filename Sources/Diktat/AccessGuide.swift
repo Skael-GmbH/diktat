@@ -12,6 +12,7 @@ import SwiftUI
     private var ghost: Ghost?
     private var timer: Timer?
     private var missing = 0
+    var beforeReset: (() -> Void)?
     @Published fileprivate var dragging = false
     @Published fileprivate var missed = false      // losgelassen, aber nicht ueber der Liste
     private(set) var resetting = false     // die Meldung „Liste geaendert“ stammt dann von uns selbst
@@ -28,6 +29,7 @@ import SwiftUI
     func open(_ page: URL) {
         if Permissions.trusted { NSWorkspace.shared.open(page); return }    // erlaubt, aber es hakt: nur hinfuehren
         // Ein alter Eintrag (abgeschaltet oder von einer frueheren Signatur) steht in der Liste und gilt trotzdem nicht.
+        beforeReset?()
         resetting = true; Permissions.listChanged = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { Self.shared.resetting = false } }
         let reset = try? Process.run(URL(fileURLWithPath: "/usr/bin/tccutil"), arguments: ["reset", "Accessibility", Bundle.main.bundleIdentifier ?? Autostart.label])

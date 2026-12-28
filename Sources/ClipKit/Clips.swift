@@ -27,6 +27,8 @@ public struct Clip: Codable, Identifiable, Equatable {
     private var index: URL { dir.appendingPathComponent("verlauf.jsonl") }
     private var timer: Timer?
     private var shots: NSMetadataQuery?
+    private var folder: FSEventStreamRef?
+    private var taken: Set<String> = []       // schon uebernommen, denn Ordner und Spotlight melden beide
     private var seen = -1
 
     public init(_ dir: URL) {
@@ -48,7 +50,7 @@ public struct Clip: Codable, Identifiable, Equatable {
         watchShots()
     }
 
-    public func stop() { timer?.invalidate(); timer = nil; shots?.stop(); shots = nil }
+    public func stop() { timer?.invalidate(); timer = nil; shots?.stop(); shots = nil; folder.map { FSEventStreamStop($0); FSEventStreamInvalidate($0); FSEventStreamRelease($0) }; folder = nil }
 
     /// Screenshots, die macOS als Datei ablegt (⇧⌘3, ⇧⌘4), kommen nie in die Zwischenablage. Spotlight kennt sie, egal in welchem Ordner,
     /// und meldet neue von selbst. Erst beim Lesen des ersten fragt macOS einmal, ob Diktat in den Ordner darf.
@@ -62,10 +64,37 @@ public struct Clip: Codable, Identifiable, Equatable {
         }
         q.start()
         shots = q
+        watchFolder()
+    }
+
+    /// Auf einem neuen Mac haengt Spotlight Stunden nach, und mancher hat es aus. Der Ordner selbst meldet sofort und ohne Freigabe.
+    private func watchFolder() {
+        let set = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location") ?? "~/Desktop"
+        let path = URL(fileURLWithPath: (set as NSString).expandingTildeInPath).resolvingSymlinksInPath().path
+        var me = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        guard let stream = FSEventStreamCreate(nil, { _, info, _, paths, _, _ in
+            let store = Unmanaged<ClipStore>.fromOpaque(info!).takeUnretainedValue()
+            let new = (Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []).filter(ClipStore.looksLikeShot)
+            guard !new.isEmpty else { return }
+            // Erst der Name, dann die Marke in der Datei: Schon der Blick hinein kann macOS fragen lassen.
+            Task.detached {
+                for path in new where getxattr(path, "com.apple.metadata:kMDItemIsScreenCapture", nil, 0, 0, 0) > 0 { await store.shot(URL(fileURLWithPath: path)) }
+            }
+        }, &me, [path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3,
+           FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer)) else { return }
+        FSEventStreamSetDispatchQueue(stream, .main); FSEventStreamStart(stream)
+        folder = stream
+    }
+
+    /// „Bildschirmfoto 2026-12-28 um 17.22.51.png“: Datum und Uhrzeit stehen in jeder Sprache so da.
+    public nonisolated static func looksLikeShot(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        return !name.hasPrefix(".") && name.range(of: #"\d{4}-\d{2}-\d{2}\D.*\d{1,2}\.\d{2}\.\d{2}\D.*$"#, options: .regularExpression) != nil
     }
 
     public func shot(_ url: URL) {
         guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else { return }    // auch Bildschirmvideos tragen die Marke
+        guard taken.insert(url.path).inserted else { return }
         Task {
             // Nicht auf dem Haupt-Thread: Das Lesen wartet, solange die Frage von macOS offen ist.
             let got = await Task.detached { () -> Result<Data, Error> in Result { try Data(contentsOf: url) } }.value

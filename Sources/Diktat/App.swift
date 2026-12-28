@@ -57,6 +57,7 @@ final class App: NSObject, NSApplicationDelegate {
             if !fn.running { connectFn() }
             return fn.running
         }
+        AccessGuide.shared.beforeReset = { [weak self] in self?.fn.stop() }
         fn.onStolen = { [weak self] in self?.stolen() }
         fn.onLost = { [weak self] in Log.write("Freigabe weg, Tasten-Abgriff abgebaut"); self?.connectFn(); self?.refresh(deep: false) }
         if Setup.missing == .say { Setup.done = true }    // schon alles da, etwa nach einem Update
@@ -69,7 +70,8 @@ final class App: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.connectFn(); self?.refresh(deep: true, force: true) }
         }
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
-            // Die Meldung kommt kurz vor dem neuen Zustand.
+            MainActor.assumeIsolated { self?.fn.recheck() }
+            // Kommt die Freigabe dazu, geht die Meldung dem neuen Zustand voraus.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated {
                 Permissions.listChanged = !AccessGuide.shared.resetting
                 self?.connectFn(); self?.refresh(deep: false)
