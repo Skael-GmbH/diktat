@@ -15,8 +15,8 @@ Ab macOS 14, Apple-Chip, Swift 6 im Sprachmodus 5, nur Command Line Tools, nur A
 Warum so: Notch und Kern sollen sich spaeter in anderen Mac-Apps wiederverwenden lassen. Heute dafuer nichts
 vorbauen: keine Plugin-Systeme, keine Protokolle mit nur einer Umsetzung. Nur saubere Grenzen.
 
-`server/` ist der kleine Einladungsserver (Python, nur Standardbibliothek). Er kennt den OpenRouter-Schluessel, die App nie.
-Sein Download ist fuer alle dasselbe DMG, nur der Code darin wird je Person ausgetauscht (`dmg.sh`, `Transcriber.adoptInvitation`).
+Der Einladungsserver (`diktat.skael.de`) liegt in einem eigenen Repo. Er kennt den OpenRouter-Schluessel, die App nie.
+Sein Download ist fuer alle `Einladung.dmg` der neuesten Version, nur der Code darin wird je Person ausgetauscht (`dmg.sh`, `Transcriber.adoptInvitation`).
 `bilder/` spielt den ersten Start auf einem frischen Mac bei GitHub durch und nimmt dabei jedes Fenster auf. Von dort sind die Bilder der Seite und der App.
 
 ## Regeln

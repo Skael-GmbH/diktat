@@ -30,36 +30,21 @@ Ein Fenster führt durch Zugang, Mikrofon und Fn-Taste und springt von selbst we
 
 **Eigener OpenRouter-Schlüssel.** Unter [openrouter.ai/settings/keys](https://openrouter.ai/settings/keys) anlegen und in der App eingeben. Eine Stunde Sprache kostet etwa 0,27 $. Setz dort am besten gleich ein Limit.
 
-**Einladungscode.** Jemand betreibt den Server aus [`server/`](server/) und zahlt für dich. Du bekommst einen persönlichen Link. Dort kannst du es gleich im Browser ausprobieren und lädst Diktat mit deiner Einladung darin. Findet die App keine, öffnet „Im Browser anmelden“ die Seite, und die gibt den Code zurück.
-
-## Selbst einladen
-
-Der OpenRouter-Schlüssel liegt nur auf deinem Server. Codes können nichts außer diktieren, haben ein Monatslimit und lassen sich sofort sperren.
-
-```sh
-mkdir -p ~/.diktat-server/{geheim,daten} && chmod -R 700 ~/.diktat-server
-# geheim/openrouter: dein OpenRouter-Schlüssel, geheim/tunnel: Token eines Cloudflare-Tunnels auf http://web:8080
-printf 'DIKTAT_ORDNER=%s\nDIKTAT_UID=%s\n' ~/.diktat-server "$(id -u)" > ~/.diktat-server/env
-docker compose --env-file ~/.diktat-server/env -f server/compose.yml up -d
-docker exec diktat-web-1 python -I /server.py neu "Mama" 3     # Code und Link, 3 $ im Monat
-docker exec diktat-web-1 python -I /server.py liste
-```
-
-Die Adresse deines Servers steht in `Sources/DiktatCore/Transcriber.swift` (`diktat.skael.de` ersetzen).
+**Einladung.** Wir laden dich ein und zahlen für dich. Du bekommst einen persönlichen Link. Dort kannst du es gleich im Browser ausprobieren und lädst Diktat mit deiner Einladung darin. Findet die App keine, öffnet „Im Browser anmelden“ die Seite, und die gibt den Code zurück.
 
 ## Was wohin geht
 
 | | |
 |---|---|
-| Ton | an OpenRouter und von dort an OpenAI, mit Einladungscode zusätzlich durch den Server des Gastgebers. Der speichert weder Ton noch Text. |
+| Ton | an OpenRouter und von dort an OpenAI, mit Einladung zusätzlich durch unseren Server (`diktat.skael.de`). Der speichert weder Ton noch Text. |
 | Aufnahmen und Texte | bleiben in `~/Library/Application Support/Diktat` |
 | Kopiertes | wird nur gemerkt, wenn du es unter „…“ einschaltest. Passwörter aus Passwortmanagern und Zugangsschlüssel nie. |
-| Problem melden | zeigt dir den ganzen Bericht, bevor er rausgeht. Kein Ton, keine Texte. Ohne Einladungscode wird er kopiert, für ein Issue hier. |
+| Problem melden | zeigt dir den ganzen Bericht, bevor er rausgeht. Kein Ton, keine Texte. Ohne Einladung wird er kopiert, für ein Issue hier. |
 
 Eine Sicherheitslücke gefunden? Bitte nicht als Issue, sondern über „Security → Report a vulnerability“.
 
 ## Entwickeln
 
-`CONTRACT.md` erklärt Aufbau und Regeln. `.build/Diktat --test` und `python3 server/test_server.py` prüfen die Logik, `qualitaet/` die Erkennung bei schlechtem Ton. `./dmg.sh` baut das Paket zum Weitergeben, `./release.sh "Was neu ist"` verteilt es an alle.
+`CONTRACT.md` erklärt Aufbau und Regeln. `.build/Diktat --test` prüft die Logik, `qualitaet/` die Erkennung bei schlechtem Ton. `./dmg.sh` baut das Paket zum Weitergeben, `./release.sh "Was neu ist"` verteilt es an alle.
 
 MIT-Lizenz. Das lokale Modell ist [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT).

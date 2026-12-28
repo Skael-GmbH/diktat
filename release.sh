@@ -11,11 +11,9 @@ N=$(git rev-list --count HEAD); TAG="v$N"
 rsync -az --delete --exclude .git --exclude .build --exclude .whisper --exclude dist ./ "$MAC":Projects/diktat/
 "$MAC" "cd Projects/diktat && DIKTAT_BUILD=$N DIKTAT_DEVELOPER_ID='${DIKTAT_DEVELOPER_ID:-}' ./dmg.sh"
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
-rsync -az "$MAC":Projects/diktat/dist/Diktat.zip "$MAC":Projects/diktat/dist/Diktat.dmg "$D/"
+rsync -az "$MAC":Projects/diktat/dist/Diktat.zip "$MAC":Projects/diktat/dist/Diktat.dmg "$MAC":Projects/diktat/dist/Einladung.dmg "$D/"
 echo "$N" > "$D/version.txt"
+# Einladung.dmg holt sich der Einladungsserver und schreibt je Person den Code hinein.
 # gh legt erst einen Entwurf an und veroeffentlicht, wenn alles hochgeladen ist: keine App sieht eine halbe Version.
-gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Diktat $N" --notes "$NOTES" "$D/version.txt" "$D/Diktat.zip" "$D/Diktat.dmg"
+gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Diktat $N" --notes "$NOTES" "$D/version.txt" "$D/Diktat.zip" "$D/Diktat.dmg" "$D/Einladung.dmg"
 curl -fsSL https://github.com/Skael-GmbH/diktat/releases/latest/download/version.txt
-# Laeuft hier auch der Einladungsserver, bekommt er das DMG, in das er je Person den Code schreibt.
-DATEN="${DIKTAT_ORDNER:-$HOME/.diktat-server}/daten"
-if [ -d "$DATEN" ]; then rsync -az "$MAC":Projects/diktat/dist/Einladung.dmg "$DATEN/Diktat.dmg"; echo "Einladungsserver: Version $N"; fi
