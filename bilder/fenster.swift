@@ -1,4 +1,4 @@
-// fenster liste | fenster foto <Eigentuemer-Teil> <datei> | fenster modi | fenster retina
+// fenster takt <Sekunden> | fenster taps | fenster fn <Sekunden> | fenster liste | fenster foto <Eigentuemer-Teil> <datei> | fenster modi | fenster retina
 import AppKit
 let a = CommandLine.arguments
 func windows() -> [[String: Any]] { (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? [] }
@@ -41,5 +41,37 @@ case "ax":    // ax <Name des Prozesses> <Muster> [druecken]
     }
     walk(AXUIElementCreateApplication(app.processIdentifier), 0)
     if a.count > 4, let b = hits.first { print("  gedrueckt:", AXUIElementPerformAction(b, "AXPress" as CFString).rawValue) } else if hits.isEmpty { print("  ax: kein Knopf,", seen, "Elemente") }
+case "taps":    // wer haengt in der Leitung der Tasten?
+    var n: UInt32 = 0; CGGetEventTapList(0, nil, &n); var all = [CGEventTapInformation](repeating: .init(), count: Int(n)); CGGetEventTapList(n, &all, &n)
+    for t in all { print("  tap", NSRunningApplication(processIdentifier: t.tappingProcess)?.localizedName ?? "\(t.tappingProcess)", t.options == .defaultTap ? "schluckt" : "liest", t.enabled ? "an" : "aus") }
+case "fn":      // Fn halten, so lange wie angegeben
+    for flags in [CGEventFlags.maskSecondaryFn, []] {
+        let e = CGEvent(keyboardEventSource: nil, virtualKey: 63, keyDown: flags != [])!; e.type = .flagsChanged; e.flags = flags; e.post(tap: .cghidEventTap)
+        if flags != [] { Thread.sleep(forTimeInterval: Double(a[2])!) }
+    }
+case "takt":    // zehnmal je Sekunde Umschalttaste und Maus: Wie lange stehen sie im Stau, was kommt nie an?
+    final class Takt { var sent: [Int64: Double] = [:], late: [(Double, Double)] = [], got = 0, n: Int64 = 0 }
+    let takt = Takt(), start = ProcessInfo.processInfo.systemUptime, now = { ProcessInfo.processInfo.systemUptime - start }
+    _ = now
+    let port = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: 1 << CGEventType.flagsChanged.rawValue | 1 << CGEventType.mouseMoved.rawValue, callback: { _, _, e, info in
+        let t = Unmanaged<Takt>.fromOpaque(info!).takeUnretainedValue(), id = e.getIntegerValueField(.eventSourceUserData)
+        if let at = t.sent.removeValue(forKey: id) { t.got += 1; let d = ProcessInfo.processInfo.systemUptime - at; if d > 0.15 { t.late.append((at, d)) } }
+        return Unmanaged.passUnretained(e)
+    }, userInfo: Unmanaged.passUnretained(takt).toOpaque())
+    guard let port else { print("takt: keine Freigabe"); exit(1) }
+    CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
+    let poster = DispatchQueue(label: "takt"), end = Double(a[2])!
+    while now() < end {
+        takt.n += 1; let id = takt.n + 7_000_000; takt.sent[id] = ProcessInfo.processInfo.systemUptime
+        poster.async {
+            let e = id % 2 == 0 ? CGEvent(keyboardEventSource: nil, virtualKey: 56, keyDown: id % 4 == 0)! : CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: 300 + Int(id % 50), y: 300), mouseButton: .left)!
+            if id % 2 == 0 { e.type = .flagsChanged; e.flags = id % 4 == 0 ? .maskShift : [] }
+            e.setIntegerValueField(.eventSourceUserData, value: id); e.post(tap: .cghidEventTap)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    let worst = takt.late.max { $0.1 < $1.1 }
+    print(String(format: "takt: %d gesendet, %d angekommen, %d verspaetet, laengster Stau %.2f s bei %.1f s", takt.n, takt.got, takt.late.count, worst?.1 ?? 0, (worst?.0 ?? start) - start))
 default: break
 }

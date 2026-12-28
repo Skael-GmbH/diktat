@@ -2,7 +2,7 @@
 name: Installation
 on:
   workflow_dispatch:
-    inputs: { version: { description: "Kopieren und Screenshots mit diesem Release, etwa v13. Leer: das neueste", default: "" } }
+    inputs: { version: { description: "Kopieren und Screenshots mit diesem Release, etwa v13. Leer: das neueste", default: "" }, nur: { description: "nur kopieren oder nur einfrieren", default: "" } }
   release: { types: [released] }    # nicht bei Vorabversionen
 permissions: { contents: read }
 jobs:
@@ -29,6 +29,7 @@ jobs:
         uses: actions/upload-artifact@v5
         with: { name: "installation-${{ matrix.mac }}", path: schirm.png }
   kopieren:
+    if: ${{ inputs.nur != 'einfrieren' }}
     strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 5
@@ -40,3 +41,13 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v5
         with: { name: "kopieren-${{ matrix.mac }}", path: /tmp/bilder }
+  einfrieren:
+    if: ${{ inputs.version && inputs.nur != 'kopieren' }}
+    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27] } }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: gh release download $VERSION -p Diktat.zip && ditto -x -k Diktat.zip /Applications
+        env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ inputs.version }}" }
+      - run: bash bilder/einfrieren.sh
