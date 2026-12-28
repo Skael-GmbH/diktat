@@ -57,6 +57,28 @@ final class FnMonitor {
         return timer
     }
 
+    private var asked: Double?
+
+    /// Dieser Faden lebt weiter, wenn die App haengt. Kommt sie 30 s nicht zu sich, faengt sie neu an: Von selbst endete sie nie, und niemand
+    /// wuesste, warum Fn nichts mehr tut. Aufnahmen liegen auf der Platte. Im Ruhezustand steht die Uhr.
+    func watchMain(_ limit: Double = 30) {
+        there {
+            self.later(limit / 3, repeats: true) { [weak self] in
+                guard let self else { return }
+                if let asked = self.asked {
+                    guard self.now - asked > limit else { return }
+                    Log.write(String(format: "App hing %.0f s, Neustart", self.now - asked))
+                    // Als Dienst startet macOS sie wieder, sonst dieser Einzeiler.
+                    _ = try? Process.run(URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "sleep 3; open -g \"$0\"", Bundle.main.bundlePath])
+                    Thread.sleep(forTimeInterval: 0.3)
+                    _exit(1)
+                }
+                self.asked = self.now
+                DispatchQueue.main.async { CFRunLoopPerformBlock(self.loop, CFRunLoopMode.commonModes.rawValue) { self.asked = nil }; CFRunLoopWakeUp(self.loop) }
+            }.tolerance = limit / 10
+        }
+    }
+
     var running: Bool { there { self.tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false } }
     func start() -> Bool { there { self.connect() } }
     /// Wer zuletzt kommt, steht vorn: neu anlegen holt Fn von einem Programm zurueck, das nach uns gestartet ist.

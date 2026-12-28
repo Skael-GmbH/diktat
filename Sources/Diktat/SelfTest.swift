@@ -12,7 +12,7 @@ enum SelfTest {
         case "--probe": probe(args)
         case "--bild" where args.count == 2: MainActor.assumeIsolated { pictures(URL(fileURLWithPath: args[1])) }; exit(0)
         // Die App haengt, der Abgriff laeuft: bilder/einfrieren.sh misst solange, ob Tasten noch durchkommen.
-        case "--haengen": let fn = FnMonitor(); print("verbunden", fn.start()); Thread.sleep(forTimeInterval: 8); exit(0)
+        case "--haengen": let fn = FnMonitor(); print("verbunden", fn.start()); if args.count > 1 { fn.watchMain(6) }; Thread.sleep(forTimeInterval: args.count > 1 ? 25 : 8); exit(0)
         case "--dieb" where args.count == 2: MainActor.assumeIsolated { thief(URL(fileURLWithPath: args[1])) }
         case "--annehmen" where args.count == 2:
             do { try Updater.verify(URL(fileURLWithPath: args[1])); print("ja"); exit(0) } catch { print("nein: \(error.localizedDescription)"); exit(1) }

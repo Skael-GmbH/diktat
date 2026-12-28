@@ -41,6 +41,7 @@ final class App: NSObject, NSApplicationDelegate {
             more: { [weak self] in self?.more() },
             close: { [weak self] in self?.notch.close() }))
         clips.onTrouble = { [weak self] in Log.write("Zwischenablage-Verlauf: \($0)"); Health.count(.merkfehler); self?.refresh(deep: false) }
+        fn.watchMain()
         clips.onAdd = { [weak self] kind in self?.remembered(kind) }
         if !clips.items.isEmpty { UserDefaults.standard.set(true, forKey: "kopiertesErklaert") }    // kennt es schon
         if remembersCopies { clips.watch() }
