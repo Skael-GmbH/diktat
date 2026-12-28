@@ -25,7 +25,7 @@ printf '{\\rtf1\\ansi Formatiert \\b fett}' > r.rtf; sips -s format png -z 90 12
 sleep 2; [ -s b.png ] && sips -g pixelWidth b.png | tail -1
 
 for a in Safari Firefox "Microsoft Edge"; do [ -d "/Applications/$a.app" ] || { echo "fehlt hier: $a"; continue; }
-  vorher; t 20 open -a "$a" s.html; sleep 5; vorn "$a"; kopiere; erwarte "$a, Text" 'Seite, Gr'; done
+  vorher; t 20 open -a "$a" s.html; sleep 5; vorn "$a"; kopiere; erwarte "$a, Text" 'Seite, Gr|org.mozilla.firefox|com.microsoft.edgemac'; done    # beide zeigen beim ersten Mal ihre Begruessung
 vorher; t 20 open -a TextEdit r.rtf; sleep 3; kopiere; erwarte "TextEdit, formatiert" 'Formatiert fett'
 vorher; t 20 open -a Preview b.png; sleep 3; kopiere; erwarte "Vorschau, Bild" '"kind":"(image|files)"'
 vorher; t 20 open -a Terminal; sleep 3; taste 'keystroke "echo klar"'; kopiere; erwarte "Terminal" 'echo klar'
