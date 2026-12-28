@@ -5,7 +5,7 @@ import DiktatCore
 /// Damit der Gastgeber merkt, dass etwas nicht geht, bevor jemand sich meldet: einmal je Stunde Version, Freigaben, Zaehler und
 /// Fehlermeldungen. Nur mit Einladung. Nie Ton, Texte oder Kopiertes.
 @MainActor enum Health {
-    enum Count: String { case cloud, lokal, gescheitert, eingefuegt, danebengefuegt, kopiert, bild, merkfehler, fnGestohlen }
+    enum Count: String { case cloud, lokal, gescheitert, eingefuegt, danebengefuegt, kopiert, bild, merkfehler, fnGestohlen, haenger }
     private static let box = "zaehler", early = "vorabversionen"
 
     /// Zaehlt seit der Installation, nie zurueck: So geht nichts verloren, wenn eine Meldung ausfaellt.
@@ -21,7 +21,7 @@ import DiktatCore
     static func state(hurdles: [String], copies: Bool) -> [String: Any] {
         let v = ProcessInfo.processInfo.operatingSystemVersion
         var state: [String: Any] = [
-            "macos": "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)", "mac": Report.model(), "eingerichtet": Setup.done,
+            "macos": "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)", "mac": Report.model(), "speicher": Int(ProcessInfo.processInfo.physicalMemory >> 30), "eingerichtet": Setup.done,
             "mikrofon": AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, "bedienungshilfen": Permissions.trusted,
             "lokales_modell": Transcriber.hasLocal, "kopiertes": ClipStore.blocked ? "gesperrt" : copies ? "an" : "aus",
             "hinweise": hurdles, "zaehler": UserDefaults.standard.dictionary(forKey: box) ?? [:], "meldungen": troubles(),

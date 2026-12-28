@@ -58,6 +58,7 @@ final class App: NSObject, NSApplicationDelegate {
             return fn.running
         }
         fn.onStolen = { [weak self] in self?.stolen() }
+        fn.onLost = { [weak self] in Log.write("Freigabe weg, Tasten-Abgriff abgebaut"); self?.connectFn(); self?.refresh(deep: false) }
         if Setup.missing == .say { Setup.done = true }    // schon alles da, etwa nach einem Update
         // Eine entzogene Freigabe fuehrt durch dasselbe Fenster. Fehlt nur der Zugang, genuegt spaeter der Hinweis.
         if Setup.done, [.say, .access].contains(Setup.missing) { settled() } else { setup.show() }
@@ -284,20 +285,22 @@ final class App: NSObject, NSApplicationDelegate {
     /// `gap`: so lange lief die Aufnahme, ohne dass Ton auf die Platte kam. Der Anlauf des Mikrofons (unter 3 s) zaehlt nicht.
     private func finish(_ id: String, total: Double, gap: Double, typed: Bool) {
         guard let rec = store.get(id) else { return }
-        // Versehentlicher Tap (z. B. Fn+Pfeil): nichts gesagt, nichts behalten.
-        if total < (typed ? 10 : 1.2), rec.segments.reduce(0, { $0 + $1.voiced }) < Transcriber.leastVoiced,
-           !Transcriber.hearsVoice((try? Wav.pcm(Paths.audio(id), from: 0, to: total)) ?? Data()) {
-            jobs[id]?.forEach { $0.cancel() }
-            jobs[id] = nil; pending.remove(id); store.discard(id); showActivity()
-            if gap > 3 {
-                notch.notify(.init(tone: .bad, symbol: "mic.slash.fill", title: "Nichts aufgenommen", detail: "Das Mikrofon lieferte \(Int(gap)) s lang keinen Ton.", sticky: true))
-            }
-            return
-        }
+        // Versehentlicher Tap (z. B. Fn+Pfeil)? Das Hinhoeren dauert beim ersten Mal, darum abseits des Haupt-Threads.
+        let slip = total < (typed ? 10 : 1.2) && rec.segments.reduce(0, { $0 + $1.voiced }) < Transcriber.leastVoiced
         store.update(id) { $0.duration = total; $0.status = .transcribing; $0.gap = gap > 3 ? gap : nil }
         // Einfuegen in der Reihenfolge des Sprechens, nicht des Fertigwerdens.
         let before = delivery
         delivery = Task {
+            if slip, await !Task.detached(operation: { Transcriber.hearsVoice((try? Wav.pcm(Paths.audio(id), from: 0, to: total)) ?? Data()) }).value {
+                // Nichts gesagt, nichts behalten.
+                jobs[id]?.forEach { $0.cancel() }
+                jobs[id] = nil; pending.remove(id); store.discard(id); showActivity()
+                if gap > 3 {
+                    notch.notify(.init(tone: .bad, symbol: "mic.slash.fill", title: "Nichts aufgenommen", detail: "Das Mikrofon lieferte \(Int(gap)) s lang keinen Ton.", sticky: true))
+                }
+                await before?.value
+                return
+            }
             for job in jobs[id] ?? [] { await job.value }
             jobs[id] = nil
             // Was unterwegs gescheitert ist, bekommt einen zweiten Versuch, bevor es als Fehler gilt.

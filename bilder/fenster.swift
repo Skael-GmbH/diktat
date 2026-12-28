@@ -73,5 +73,6 @@ case "takt":    // zehnmal je Sekunde Umschalttaste und Maus: Wie lange stehen s
     RunLoop.main.run(until: Date().addingTimeInterval(1.5))
     let worst = takt.late.max { $0.1 < $1.1 }
     print(String(format: "takt: %d gesendet, %d angekommen, %d verspaetet, laengster Stau %.2f s bei %.1f s", takt.n, takt.got, takt.late.count, worst?.1 ?? 0, (worst?.0 ?? start) - start))
+    if !CGEvent.tapIsEnabled(tap: port) { print("takt: eigener Abgriff wurde abgeschaltet, Messung zaehlt nicht") }
 default: break
 }
