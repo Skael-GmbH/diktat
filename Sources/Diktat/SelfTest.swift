@@ -1,6 +1,7 @@
 import AppKit
 import ClipKit
 import DiktatCore
+import NotchKit
 import SwiftUI
 
 /// `Diktat --test` prueft die Logik, `Diktat --probe datei.wav [tempo]` spielt eine Datei durch Aufnahme, Schnitt und Transkription.
@@ -10,6 +11,7 @@ enum SelfTest {
         switch args[0] {
         case "--test": steps(); gestures(); segments(); voice(); MainActor.assumeIsolated { history() }; print("ok"); exit(0)
         case "--probe": probe(args)
+        case "--notch": MainActor.assumeIsolated { _ = NSApplication.shared; let wrong = NotchController.hoverTest(); print(wrong.isEmpty ? "ok: Notch und Maus" : "FEHLER: Notch und Maus: \(wrong)"); exit(wrong.isEmpty ? 0 : 1) }; exit(0)
         case "--fern" where args.count == 3: FileHandle.standardOutput.write(ClipStore.readRemote(args[1], Int(args[2]) ?? -1)); exit(0)
         case "--bild" where args.count == 2: MainActor.assumeIsolated { pictures(URL(fileURLWithPath: args[1])) }; exit(0)
         // Die App haengt, der Abgriff laeuft: bilder/einfrieren.sh misst solange, ob Tasten noch durchkommen.

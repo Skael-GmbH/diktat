@@ -77,6 +77,7 @@ public struct NotchNotice {
         host.frame.size = Self.canvas
         hoverView.addSubview(host)
         hoverView.onHover = { [weak self] in self?.hover($0) }
+        hoverView.onMove = { [weak self] in self?.moved() }
         hoverView.onResize = { [weak host] in host?.frame.origin = NSPoint(x: ($0.width - Self.canvas.width) / 2, y: Self.over) }
         panel.contentView = hoverView
         model.changed = { [weak self] in self?.fit() }
@@ -151,10 +152,13 @@ public struct NotchNotice {
     // MARK: Maus
 
     func hover(_ inside: Bool) {
+        // Aendert sich das Fenster unter der Maus, meldet macOS manchmal ein Gehen, das keins ist. Dann blieb die Notch zu.
+        if !inside, !model.open, hoverTask != nil, mouseInside { return }
         hoverTask = nil
         guard inside != model.open else { return }
         hoverTask = after(inside ? 0.12 : 0.25) { [weak self] in
             guard let self else { return }
+            self.hoverTask = nil
             if inside { return self.setOpen(true) }
             if self.panel.isKeyWindow { return }    // jemand tippt in der Suche: erst Esc oder ein Klick daneben schliesst
             // Text wird gerade markiert oder ein Kontextmenue ist offen: noch nicht zuklappen.
@@ -162,6 +166,10 @@ public struct NotchNotice {
             if busy { self.hover(false) } else if !self.mouseInside { self.setOpen(false) }
         }
     }
+
+    /// Das Kommen der Maus kann verloren gehen, etwa bei einem Screenshot oder einem zweiten Bildschirm; erst Fn haette das Fenster
+    /// wieder geweckt. Darum zaehlt auch jede Bewegung darin.
+    func moved() { if !model.open, hoverTask == nil { hover(true) } }
 
     /// Schliesst die aufgeklappte Flaeche, z. B. bei Esc.
     public func close() { hoverTask = nil; setOpen(false) }
@@ -302,6 +310,7 @@ final class NotchPanel: NSPanel {
 /// Gekippt: Der Inhalt haengt an der Oberkante, egal wie hoch das Fenster gerade ist.
 final class HoverView: NSView {
     var onHover: ((Bool) -> Void)?
+    var onMove: (() -> Void)?
     var onResize: ((NSSize) -> Void)?
     /// Ganz leere Bildpunkte bekommen keine Maus. Ein Hauch Schwarz (1 %) macht das Fenster im Leerlauf greifbar.
     var touchable = false { didSet { layer?.backgroundColor = touchable ? CGColor(gray: 0, alpha: 0.01) : nil } }
@@ -312,13 +321,30 @@ final class HoverView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         guard trackingAreas.isEmpty else { return }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
     }
     override func mouseEntered(with event: NSEvent) { onHover?(true) }
     override func mouseExited(with event: NSEvent) { onHover?(false) }
+    override func mouseMoved(with event: NSEvent) { onMove?() }
 }
 
 final class FirstMouseHostingView<V: View>: NSHostingView<V> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var safeAreaInsets: NSEdgeInsets { NSEdgeInsets() }   // sonst rueckt macOS alles unter die Notch
+}
+
+extension NotchController {
+    /// Fuer `--notch`: Oeffnet sie auch, wenn macOS das Kommen der Maus verschluckt oder ein falsches Gehen meldet? Zeigt die Notch kurz, darum nicht in `--test`.
+    public static func hoverTest() -> [String] {
+        let notch = NotchController(); var inside = true, wrong: [String] = []
+        notch.setContent(Text("Probe").frame(height: 200))
+        notch.mouse = { inside ? NSPoint(x: notch.panel.frame.midX, y: notch.panel.frame.midY) : .zero }
+        func check(_ open: Bool, _ what: String) { RunLoop.main.run(until: Date().addingTimeInterval(1.2)); if notch.isOpen != open { wrong.append(what) } }
+        func reset() { inside = false; notch.hover(false); check(false, "geht nicht zu") }
+        notch.hover(true); check(true, "geht nicht auf"); reset()
+        inside = true; notch.hover(true); notch.hover(false); check(true, "falsches Gehen haelt sie zu"); reset()
+        inside = true; notch.moved(); notch.moved(); check(true, "Bewegung ohne Kommen oeffnet nicht"); reset()
+        notch.hover(true); notch.hover(false); check(false, "nur gestreift und trotzdem offen")
+        return wrong
+    }
 }
