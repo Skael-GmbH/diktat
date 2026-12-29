@@ -22,7 +22,9 @@ weg() { /tmp/fenster maus $((B / 2)) 600; sleep 1.2; }; hin() { /tmp/fenster mau
 bild() { t 10 screencapture -x "$O/$1.png"; }
 taste() { t 10 osascript -e "tell application \"System Events\" to $1"; }
 # auf <Name>: Geht die Notch auf und wieder zu? Wenn nicht: Hilft Fn?
-auf() { weg; zu=$(hoehe); hin; offen=$(hoehe); bild "$1"
+auf() { weg; zu=$(hoehe); hin; offen=$(hoehe)
+  # Nach dem ersten Screenshot braucht macOS 27 auf den Test-Macs einmal bis zu 2 s: spaet ist nicht zu
+  [ "${offen:-0}" -gt $((${zu:-0} + 60)) ] || { sleep 3; offen=$(hoehe); echo "   $1: erst nach mehr als 1,2 s"; }; bild "$1"
   if [ "${offen:-0}" -gt $((${zu:-0} + 60)) ]; then weg; echo "ok: $1 ($zu -> $offen -> $(hoehe))"; return; fi
   schlecht=1; echo "FEHLER: $1, bleibt zu (${zu:-weg} -> ${offen:-weg})"; /tmp/fenster unter; set -- "$1" $(/tmp/fenster unter | awk '/Maus/{print $2, $3}')
   /tmp/fenster maus $(($2 + 25)) $3; /tmp/fenster maus $(($2 - 25)) $3; sleep 1.2; echo "   Maus in der Notch bewegt: $(hoehe)"
