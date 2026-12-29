@@ -38,6 +38,9 @@ vorher; taste 'key code 20 using {command down, shift down}'; erwarte "Screensho
 sleep 5; vorher; t 10 screencapture -x -R0,0,64,48 "$HOME/Desktop/CleanShot 2026-12-28 at 17.22.51@2x.png"; erwarte "CleanShot legt eine Datei ab" '64 × 48|128 × 96'
 D=~/Library/Application\ Support/CleanShot/media/x; mkdir -p "$D"; t 10 screencapture -x -R0,0,50,40 "$D/CleanShot 2026-12-28 at 17.23.00@2x.png"
 vorher; t 10 osascript -e "set the clipboard to (POSIX file \"$D/CleanShot 2026-12-28 at 17.23.00@2x.png\")"; sleep 1; rm -r "$D"; erwarte "CleanShot kopiert und raeumt auf" '50 × 40|100 × 80'
+vorher; /tmp/fenster fern "Vom Telefon" 4 & erwarte "vom iPhone, langsam" 'Vom Telefon'; pkill -x fenster
+vorher; /tmp/fenster fern "Zu spaet" 40 & sleep 2; printf 'waehrenddessen' | pbcopy; erwarte "Kopiertes, waehrend das iPhone nicht antwortet" 'waehrenddessen'; pkill -x fenster
+grep "App hing" ~/Library/Application\ Support/Diktat/diktat.log && { echo "FEHLER: App hing"; ok=1; }
 wait $B; if [ -d /Applications/Shottr.app ]; then
   xattr -dr com.apple.quarantine /Applications/Shottr.app; t 20 open -g /Applications/Shottr.app; sleep 4
   vorn Shottr; taste 'keystroke "w" using command down'; osascript -e 'set the clipboard to "leer"'; sleep 2    # sein Willkommensfenster

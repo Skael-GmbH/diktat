@@ -360,6 +360,11 @@ private struct Thumb: View {
         }
         guard let id = clip.app else { return nil }
         if let hit = cache[id] { return hit }
+        if id == ClipStore.remote {
+            let phone = NSImage(systemSymbolName: "iphone", accessibilityDescription: "iPhone")?.withSymbolConfiguration(.init(paletteColors: [.white]))
+            cache[id] = phone
+            return phone
+        }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
         let icon = NSWorkspace.shared.icon(forFile: url.path)
         cache[id] = icon

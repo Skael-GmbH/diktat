@@ -49,6 +49,14 @@ case "fn":      // Fn halten, so lange wie angegeben
         let e = CGEvent(keyboardEventSource: nil, virtualKey: 63, keyDown: flags != [])!; e.type = .flagsChanged; e.flags = flags; e.post(tap: .cghidEventTap)
         if flags != [] { Thread.sleep(forTimeInterval: Double(a[2])!) }
     }
+case "fern":    // fern <Text> <Sekunden>: kopiert wie ein iPhone, der Inhalt kommt erst nach so vielen Sekunden
+    final class Fern: NSObject, NSPasteboardItemDataProvider {
+        func pasteboard(_ board: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) { Thread.sleep(forTimeInterval: Double(a[3])!); item.setString(a[2], forType: type) }
+    }
+    let fern = Fern(), item = NSPasteboardItem()
+    item.setDataProvider(fern, forTypes: [.string]); item.setData(Data(), forType: .init("com.apple.is-remote-clipboard"))
+    NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([item])
+    RunLoop.main.run(until: Date().addingTimeInterval(Double(a[3])! + 8))
 case "takt":    // zehnmal je Sekunde Umschalttaste und Maus: Wie lange stehen sie im Stau, was kommt nie an?
     final class Takt { var sent: [Int64: Double] = [:], late: [(Double, Double)] = [], got = 0, n: Int64 = 0, per: [Int: (Int, Int)] = [:], zero = 0.0 }
     let takt = Takt(), start = ProcessInfo.processInfo.systemUptime, now = { ProcessInfo.processInfo.systemUptime - start }

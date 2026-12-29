@@ -2,13 +2,14 @@
 # Neue Version fuer alle: ./release.sh "Was neu ist".
 # Erst proben:             ./release.sh --vorab "Was neu ist"   bekommt nur, wer in der Verwaltung „Vorabversionen“ anhat
 #                          ./release.sh --fuer-alle v13         genau dieses gepruefte Paket geht an alle
+# Haben alle „Vorabversionen“ an: ./release.sh --probe "Was neu ist" laedt nur hoch, dann auf frischen Macs pruefen, dann --fuer-alle.
 # Baut auf dem Mac ($DIKTAT_MAC, Befehl der dort etwas ausfuehrt und rsync-Ziel),
 # veroeffentlicht von hier auf GitHub. Jede App holt sie sich binnen gut einer Stunde und startet neu, sobald niemand davor sitzt.
 set -euo pipefail
 cd "$(dirname "$0")"
 early() { D=$(mktemp -d); echo "$1" > "$D/version.txt"; gh release upload vorab "$D/version.txt" --clobber; rm -rf "$D"; }
 if [ "${1:-}" = --fuer-alle ]; then gh release edit "${2:?Welche? Etwa v13}" --prerelease=false --latest; exit; fi
-VORAB=; [ "${1:-}" != --vorab ] || { VORAB=1; shift; }
+VORAB=; case "${1:-}" in --vorab|--probe) VORAB=$1; shift;; esac
 MAC="${DIKTAT_MAC:-mac}"; NOTES="${1:?Was ist neu? In einem Satz.}"
 [ -z "$(git status --porcelain)" ] || { echo "Es gibt Aenderungen ohne Commit"; exit 1; }
 git fetch -q origin; [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "HEAD ist nicht origin/main, erst pushen"; exit 1; }
@@ -22,5 +23,6 @@ echo "$N" > "$D/version.txt"
 # Einladung.dmg holt sich der Einladungsserver und schreibt je Person den Code hinein.
 # gh legt erst einen Entwurf an und veroeffentlicht, wenn alles hochgeladen ist: keine App sieht eine halbe Version.
 gh release create "$TAG" ${VORAB:+--prerelease} --target "$(git rev-parse HEAD)" --title "Diktat $N" --notes "$NOTES" "$D/version.txt" "$D/Diktat.zip" "$D/Diktat.dmg" "$D/Einladung.dmg"
+[ "$VORAB" != --probe ] || { echo "Zum Pruefen: $TAG"; exit; }
 [ -z "$VORAB" ] || { gh release view vorab >/dev/null 2>&1 || gh release create vorab --prerelease --title "Vorab" --notes "Zeigt auf die neueste Vorabversion."; early "$N"; echo "Vorab: $TAG"; exit; }
 curl -fsSL https://github.com/Skael-GmbH/diktat/releases/latest/download/version.txt
