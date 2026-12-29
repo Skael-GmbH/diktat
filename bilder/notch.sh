@@ -37,6 +37,25 @@ if [ "$1" = einrichten ]; then    # Wie beim ersten Mal: Fenster offen, Bedienun
   tail -12 "$D/diktat.log"; exit $schlecht
 fi
 auf 0-vorher
+if [ "$1" = versuch ]; then    # Welche Art zu starten macht Diktat fuer „Oeffnen“ unerreichbar?
+  L=de.skael.diktat; G="gui/$(id -u)"; mkdir -p ~/Library/LaunchAgents
+  geht() { sleep 4; for i in 1 2; do e=$(t 15 open /Applications/Diktat.app 2>&1); r=$?; sleep 1; done; [ $r = 0 ] && r=erreichbar || r="-600"; echo "ERGEBNIS $1: $r, Prozess $(pgrep -x Diktat | tr '\n' ' ')"; lsappinfo info -only bundleid,pid,ApplicationType,LSLaunchedByLaunchServices,parentasn,launchedInQuarantine,session "$(lsappinfo find bundleid=$L | head -1)" | tr '\n' ' '; echo; }
+  leer() { launchctl bootout "$G/$1" 2>/dev/null; pkill -x Diktat; sleep 2; pkill -9 -x Diktat; sleep 1; rm -f ~/Library/LaunchAgents/$1.plist; }
+  plist() { cat > ~/Library/LaunchAgents/$1.plist <<X
+<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>$1</string><key>ProgramArguments</key><array>$2</array><key>RunAtLoad</key><true/>$3</dict></plist>
+X
+    launchctl bootstrap "$G" ~/Library/LaunchAgents/$1.plist; }
+  P="<string>/Applications/Diktat.app/Contents/MacOS/Diktat</string>"; I="<key>ProcessType</key><string>Interactive</string><key>LimitLoadToSessionType</key><string>Aqua</string>"
+  sleep 3; geht "SMAppService, nach Uebergabe"; launchctl print "$G/$L" | grep -E "session|spawn type|domain|asid|program|type" | head -12
+  pkill -9 -x Diktat; sleep 11; geht "SMAppService, nach Absturz allein gestartet"
+  leer $L; plist $L "$P" "$I"; geht "eigene plist, gleicher Name"; leer $L
+  plist $L "$P" ""; geht "eigene plist, gleicher Name, ohne ProcessType"; leer $L
+  plist $L.start "$P" "$I"; geht "eigene plist, anderer Name"; leer $L.start
+  touch ~/Library/LaunchAgents/$L.plist; /Applications/Diktat.app/Contents/MacOS/Diktat & geht "aus der Shell gestartet"; leer $L
+  touch ~/Library/LaunchAgents/$L.plist; t 15 open -g /Applications/Diktat.app; geht "mit open gestartet, ohne Dienst"; leer $L
+  plist $L.start "<string>/usr/bin/open</string><string>-W</string><string>-g</string><string>/Applications/Diktat.app</string>" "$I"; geht "Dienst ruft open auf"; leer $L.start
+  exit 0
+fi
 if [ "$1" = dienst ]; then
   sleep 8; zeig "Erster Start"; offen "Erster Start" 2
   for n in 1 2; do osascript -e 'tell application id "de.skael.diktat" to quit'; sleep 2; zeig "beendet"; t 15 open /Applications/Diktat.app; sleep 14; zeig "wieder geoeffnet $n"; auf "$n-wieder-geoeffnet"; offen "Wieder geoeffnet $n" 4; zeig "danach"; auf "$n-danach"; done
