@@ -78,7 +78,6 @@ final class App: NSObject, NSApplicationDelegate {
                 self?.connectFn(); self?.refresh(deep: false)
             } }
         }
-        DistributedNotificationCenter.default().addObserver(forName: Autostart.hello, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.showUp() } }
         updater.isQuiet = { [weak self] in
             guard let self, live == nil, pending.isEmpty, status.regenerating.isEmpty, loading == nil, NSApp.modalWindow == nil else { return false }
             return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) > 120
@@ -114,13 +113,9 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Doppelklick auf die laufende App: weiter einrichten, sonst gibt es nichts zu zeigen ausser der Notch.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        showUp()
-        return false
-    }
-
-    private func showUp() {
         notch.settleAgain()
         if Setup.done { notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat läuft", detail: "Halt Fn und sprich. Alles Weitere liegt hier oben in der Notch.")) } else { setup.show() }
+        return false
     }
 
     /// diktat://einladung/dk_… von der Einladungsseite. Ein vorhandener Zugang wird nie still ersetzt: den Link kann jede Webseite aufrufen.

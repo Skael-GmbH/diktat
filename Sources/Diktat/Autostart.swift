@@ -34,24 +34,10 @@ import ServiceManagement
         reopen(home.path, eject: "/Volumes/Diktat")                  // das Image hat ausgedient
     }
 
-    private static let began = NSRunningApplication.current.launchDate ?? Date()
-
-    /// Wer vom Finder geoeffnet wurde und sofort endet, hinterlaesst dort „Das Programm ist nicht mehr geöffnet“ (-600). Also erst ankommen, dann gehen.
-    static func leave() -> Never {
-        guard !NSApplication.shared.isRunning else { exit(0) }
-        NSApp.setActivationPolicy(.accessory)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { exit(0) }
-        NSApp.run(); exit(0)
-    }
-
-    /// Es laeuft schon eins: Das soll sich zeigen, sonst sieht der Doppelklick aus, als taete er nichts.
-    static let hello = Notification.Name("de.skael.diktat.zeigdich")
-    static func greet() { DistributedNotificationCenter.default().postNotificationName(hello, object: nil, userInfo: nil, deliverImmediately: true) }
-
     /// Erst oeffnen, wenn dieses Exemplar weg ist, sonst holt macOS nur dieses hier nach vorn.
     static func reopen(_ path: String = Bundle.main.bundlePath, _ flag: String = "", eject: String = "") -> Never {
-        _ = try? Process.run(URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "for i in $(seq 60); do kill -0 $3 2>/dev/null || break; sleep 0.1; done; sleep 0.3; open \"$0\" ${1:+--args \"$1\"} || { sleep 1; open \"$0\" ${1:+--args \"$1\"}; }; [ -d \"$2\" ] && hdiutil detach -quiet \"$2\"", path, flag, eject, "\(getpid())"])
-        leave()
+        _ = try? Process.run(URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "sleep 1; open \"$0\" ${1:+--args \"$1\"}; [ -d \"$2\" ] && hdiutil detach -quiet \"$2\"", path, flag, eject])
+        exit(0)
     }
 
     static func ensure(idle: @escaping () -> Bool) {
@@ -60,9 +46,7 @@ import ServiceManagement
         // Hat es jemand in den Systemeinstellungen abgeschaltet, steht hier .requiresApproval: dann bleibt es aus.
         guard agent.status != .requiresApproval else { return }
         Task {
-            // Der Dienst beendet dieses Exemplar. Das darf nicht passieren, solange macOS es noch oeffnet (-600).
-            try? await Task.sleep(for: .seconds(max(0, 10 - Date().timeIntervalSince(began))))
-            while !idle() { try? await Task.sleep(for: .seconds(1)) }    // nie mitten in ein Diktat
+            while !idle() { try? await Task.sleep(for: .seconds(1)) }    // der Dienst beendet dieses Exemplar: nie mitten in ein Diktat
             // Schon angemeldet, aber nicht als Dienst gestartet: neu anmelden. Der Eintrag kann noch zu einer aelteren Signatur gehoeren.
             if agent.status == .enabled { try? await agent.unregister(); try? await Task.sleep(for: .seconds(1)) }
             do { try agent.register() } catch { Log.write("Autostart: \(error.localizedDescription)") }
