@@ -22,6 +22,17 @@ auf() { weg; zu=$(hoehe); hin; offen=$(hoehe); bild "$1"
   if [ "${offen:-0}" -gt $((${zu:-0} + 60)) ]; then weg; echo "ok: $1 ($zu -> $offen -> $(hoehe))"; else schlecht=1; echo "FEHLER: $1, bleibt zu (${zu:-weg} -> ${offen:-weg})"
     weg; /tmp/fenster fn .1; sleep 2; hin; echo "   nach Fn: $(hoehe)"; bild "$1-nach-fn"; weg; fi; }
 auf 0-vorher
+if [ "$1" = zweit ]; then
+  clang -fno-objc-arc -w -framework Cocoa "$H/zweit.m" -o /tmp/zweit || exit 1
+  # Wo wartet die Notch? Die Mitte ihres kleinen Fensters, sonst sucht der Test auf dem falschen Bildschirm.
+  hin() { p=$(/tmp/fenster liste | grep Diktat | awk -F'|' '{split($3, a, " "); if (a[1] > 20 && a[5] < 200) print int(a[2] + a[4] / 2), a[3]}' | head -1); /tmp/fenster maus ${p:-$((B / 2)) 0}; sleep 1.2; }
+  weg() { /tmp/fenster maus 300 500; sleep 1.2; }
+  for wie in "oben" "rechts" "oben haupt" "rechts haupt"; do n=$(echo "$wie" | tr ' ' -)
+    /tmp/zweit 1920 1080 26 $wie > /tmp/z.txt & sleep 5; cat /tmp/z.txt; /tmp/fenster liste | grep Diktat; auf "$n-angesteckt"
+    vor=$(grep -c '"kind":"image"' "$D/Zwischenablage/verlauf.jsonl"); taste 'key code 20 using {command down, shift down}'; sleep 3; auf "$n-nach-Screenshot"
+    echo "   neue Bilder: $(($(grep -c '"kind":"image"' "$D/Zwischenablage/verlauf.jsonl") - vor))"; wait; sleep 3; auf "$n-abgesteckt"; done
+  tail -5 "$D/diktat.log"; exit $schlecht
+fi
 if [ "$1" = neu ]; then    # frisch eingerichtet: macOS fragt beim ersten Screenshot, ob Diktat auf den Schreibtisch darf
   frage() { t 10 /tmp/fenster ax UserNotificationCenter "Diktat|Allow|Erlauben" $1 | head -4; }
   taste 'keystroke "c" using command down'; echo "Erste Kopie" | pbcopy; sleep 2; auf 1-erste-Kopie
