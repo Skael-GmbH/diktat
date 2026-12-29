@@ -12,6 +12,12 @@ if !others.isEmpty {
     // Der Dienst (launchd) hat Vorrang vor einem per Doppelklick gestarteten Exemplar, sonst startete er endlos neu.
     guard ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == label else { MainActor.assumeIsolated { Autostart.greet(); Autostart.leave() }; exit(0) }
     others.forEach { $0.terminate() }
+    // Erst weiter, wenn es weg ist: Meldet sich der Dienst bei macOS an, solange das andere noch startet, erreicht ihn danach kein Oeffnen
+    // mehr, und der Finder sagt bei jedem Doppelklick „nicht mehr geöffnet“ (-600).
+    for i in 0..<100 where others.contains(where: { kill($0.processIdentifier, 0) == 0 }) {
+        if i == 60 { others.forEach { kill($0.processIdentifier, SIGTERM) } }
+        usleep(50_000)
+    }
 }
 try? FileManager.default.createDirectory(at: Paths.recordings, withIntermediateDirectories: true)
 let app = NSApplication.shared

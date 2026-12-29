@@ -22,7 +22,7 @@ taste() { t 10 osascript -e "tell application \"System Events\" to $1"; }
 auf() { weg; zu=$(hoehe); hin; offen=$(hoehe); bild "$1"
   if [ "${offen:-0}" -gt $((${zu:-0} + 60)) ]; then weg; echo "ok: $1 ($zu -> $offen -> $(hoehe))"; else schlecht=1; echo "FEHLER: $1, bleibt zu (${zu:-weg} -> ${offen:-weg})"
     weg; /tmp/fenster fn .1; sleep 2; hin; echo "   nach Fn: $(hoehe)"; bild "$1-nach-fn"; weg; fi; }
-zeig() { echo "   $1: $(pgrep -x Diktat | tr '\n' ' ')Dienst: $(launchctl print "gui/$(id -u)/de.skael.diktat" 2>/dev/null | awk '/^\tpid = /{print $3}')"; lsappinfo list | grep -A6 '"Diktat"' | tr -s ' \t\n' ' ' | cut -c1-420 | sed 's/^/   ls: /'; }
+zeig() { echo "   $1: $(pgrep -x Diktat | tr '\n' ' ')Dienst: $(launchctl print "gui/$(id -u)/de.skael.diktat" 2>/dev/null | awk '/^\tpid = /{print $3}')"; lsappinfo list | grep -A6 '"Diktat"' | tr -s ' \t\n' ' ' | cut -c1-200 | sed 's/^/   ls: /'; echo; }
 # offen <Name> <mal>: Laesst sich das laufende Diktat oeffnen, wie per Doppelklick? Alle 5 Sekunden ein Versuch
 offen() { f=0; for i in $(seq "$2"); do e=$(t 15 open /Applications/Diktat.app 2>&1) || { f=$((f + 1)); echo "   $1, Versuch $i: $(echo "$e" | tail -1 | cut -c1-120)"; }; sleep 5; done; [ $f = 0 ] && echo "ok: $1 geoeffnet" || { echo "FEHLER: $1, $f von $2 mal"; schlecht=1; }; }
 if [ "$1" = einrichten ]; then    # Wie beim ersten Mal: Fenster offen, Bedienungshilfen kommen zuletzt dazu, Fenster zu, Uebergabe an den Dienst

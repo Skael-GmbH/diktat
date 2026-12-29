@@ -60,7 +60,7 @@ import ServiceManagement
         // Hat es jemand in den Systemeinstellungen abgeschaltet, steht hier .requiresApproval: dann bleibt es aus.
         guard agent.status != .requiresApproval else { return }
         Task {
-            // Der Dienst beendet dieses Exemplar. Haelt macOS es da noch fuer „wird geoeffnet“, meldet der Finder Fehler -600: „nicht mehr geöffnet“.
+            // Der Dienst beendet dieses Exemplar. Das darf nicht passieren, solange macOS es noch oeffnet (-600).
             try? await Task.sleep(for: .seconds(max(0, 10 - Date().timeIntervalSince(began))))
             while !idle() { try? await Task.sleep(for: .seconds(1)) }    // nie mitten in ein Diktat
             // Schon angemeldet, aber nicht als Dienst gestartet: neu anmelden. Der Eintrag kann noch zu einer aelteren Signatur gehoeren.

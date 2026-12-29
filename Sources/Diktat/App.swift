@@ -98,7 +98,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Eingerichtet: ab jetzt als Dienst, und fuer unterwegs ohne Netz kommt das lokale Modell nach.
     private func settled() {
-        Autostart.ensure { [weak self] in self.map { $0.live == nil && $0.pending.isEmpty } ?? true }
+        Autostart.ensure { [weak self] in self.map { $0.live == nil && $0.pending.isEmpty && !$0.notch.isOpen } ?? true }
         warned.insert("Lokales Modell fehlt")
         refresh(deep: true, force: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in MainActor.assumeIsolated { self?.fetchModel() } }
