@@ -58,7 +58,7 @@ public struct NotchNotice {
     var sensor = NSRect.zero                   // Fenster im Leerlauf
     var top = NSPoint.zero                     // Mitte der Oberkante
     private var reach = NSRect.zero            // alles, was die laufende Bewegung ueberstreicht
-    private var hoverTask: DispatchSourceTimer?, noticeTask: DispatchSourceTimer?, fitTask: DispatchSourceTimer?
+    private var hoverTask: DispatchSourceTimer?, noticeTask: DispatchSourceTimer?, fitTask: DispatchSourceTimer?, later: DispatchSourceTimer?
     private var openedAt = Date.distantPast, noticeAt = Date.distantPast
     private var parked: NotchNotice?           // ungesehener Fehler, den eine kurze Meldung gerade verdeckt
     private var noticeDue = false              // Zeit ist um, aber die Maus ist noch da
@@ -83,12 +83,25 @@ public struct NotchNotice {
         model.dismiss = { [weak self] in self?.clearNotice() }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.findScreen() }
+            // macOS meldet sich, bevor es die Fenster selbst verschoben hat: gleich und noch einmal danach.
+            MainActor.assumeIsolated { self?.findScreen(); self?.later = self?.after(1.5) { self?.settleAgain() } }
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.later = self?.after(0.5) { self?.settleAgain() } }
+            }
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { guard let self, self.model.open, !self.mouseInside else { return }; self.hover(false) }
         }
         findScreen()
+        panel.orderFrontRegardless()
+    }
+
+    /// Zurueck an die Notch: Nach Bildschirmwechsel, Ruhezustand oder Benutzerwechsel liegt das Fenster sonst mal daneben oder hinter anderen.
+    public func settleAgain() {
+        later = nil
+        if model.idle { findScreen() } else { fit() }
         panel.orderFrontRegardless()
     }
 

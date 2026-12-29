@@ -78,6 +78,7 @@ final class App: NSObject, NSApplicationDelegate {
                 self?.connectFn(); self?.refresh(deep: false)
             } }
         }
+        DistributedNotificationCenter.default().addObserver(forName: Autostart.hello, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.showUp() } }
         updater.isQuiet = { [weak self] in
             guard let self, live == nil, pending.isEmpty, status.regenerating.isEmpty, loading == nil, NSApp.modalWindow == nil else { return false }
             return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) > 120
@@ -97,7 +98,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Eingerichtet: ab jetzt als Dienst, und fuer unterwegs ohne Netz kommt das lokale Modell nach.
     private func settled() {
-        Autostart.ensure()
+        Autostart.ensure { [weak self] in self.map { $0.live == nil && $0.pending.isEmpty } ?? true }
         warned.insert("Lokales Modell fehlt")
         refresh(deep: true, force: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in MainActor.assumeIsolated { self?.fetchModel() } }
@@ -113,8 +114,13 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Doppelklick auf die laufende App: weiter einrichten, sonst gibt es nichts zu zeigen ausser der Notch.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if Setup.done { notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat läuft", detail: "Halt Fn und sprich. Alles Weitere liegt hier oben in der Notch.")) } else { setup.show() }
+        showUp()
         return false
+    }
+
+    private func showUp() {
+        notch.settleAgain()
+        if Setup.done { notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat läuft", detail: "Halt Fn und sprich. Alles Weitere liegt hier oben in der Notch.")) } else { setup.show() }
     }
 
     /// diktat://einladung/dk_… von der Einladungsseite. Ein vorhandener Zugang wird nie still ersetzt: den Link kann jede Webseite aufrufen.

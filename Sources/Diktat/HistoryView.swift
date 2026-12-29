@@ -43,30 +43,38 @@ struct HistoryView: View {
                 Text(words.isEmpty ? "Noch nichts hier" : "Nichts gefunden")
                     .font(.system(size: 13)).foregroundStyle(.white.opacity(0.6)).frame(maxWidth: .infinity).padding(.vertical, 28)
             } else {
+                // Kurz: alle Zeilen auf einmal, denn die Notch braucht ihre genaue Hoehe. Der faule Stapel schaetzt sie nur, und mit Bildern
+                // dazwischen endete die Liste 20 bis 30 Punkte zu frueh. Lang: fauler Stapel, die Hoehe ist dann ohnehin die groesste.
+                let long = chapters.reduce(0) { $0 + (!words.isEmpty || isOpen($1, chapters) ? $1.count : 0) } > 12
                 ScrollView {
-                    LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
-                        ForEach(chapters) { chapter in
-                            let open = !words.isEmpty || isOpen(chapter, chapters)
-                            Section {
-                                if open {
-                                    ForEach(chapter.days.indices, id: \.self) { i in
-                                        if let title = chapter.days[i].title {
-                                            Text(title).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.45))
-                                                .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 10).padding(.top, 10).padding(.bottom, 3)
-                                        }
-                                        ForEach(chapter.days[i].entries) { row($0) }
-                                    }
-                                }
-                            } header: {
-                                ChapterHeader(title: chapter.title, count: chapter.count, open: open) { toggle(chapter) }.disabled(!words.isEmpty)
-                            }
-                        }
+                    Group {
+                        if long { LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) { list(chapters, all: !words.isEmpty) } }
+                        else { VStack(spacing: 0) { list(chapters, all: !words.isEmpty) } }
                     }
                     .padding(.horizontal, 10).padding(.bottom, 18)
                 }
+                .scrollIndicators(.never)    // mit Maus zeigt macOS sonst einen festen grauen Balken und nimmt den Zeilen seine Breite
                 .mask(VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 22) })
-                // Bei langem Verlauf die Hoehe nennen, statt sie aus allen Zeilen ausmessen zu lassen.
-                .frame(idealHeight: entries.count > 12 && (allOpen || !words.isEmpty || chapters.first.map { $0.count > 12 && isOpen($0, chapters) } == true) ? 2000 : nil)
+                .frame(idealHeight: long ? 2000 : nil)
+            }
+        }
+    }
+
+    private func list(_ chapters: [Chapter], all: Bool) -> some View {
+        ForEach(chapters) { chapter in
+            let open = all || isOpen(chapter, chapters)
+            Section {
+                if open {
+                    ForEach(chapter.days.indices, id: \.self) { i in
+                        if let title = chapter.days[i].title {
+                            Text(title).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.45))
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 10).padding(.top, 10).padding(.bottom, 3)
+                        }
+                        ForEach(chapter.days[i].entries) { row($0) }
+                    }
+                }
+            } header: {
+                ChapterHeader(title: chapter.title, count: chapter.count, open: open) { toggle(chapter) }.disabled(all)
             }
         }
     }
@@ -334,7 +342,8 @@ private struct Thumb: View {
     @State private var image: CGImage?
     var body: some View {
         Group {
-            if let image { Image(decorative: image, scale: 2).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)) }
+            if let image { Image(decorative: image, scale: 2).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.16)) } }    // dunkle Bilder verschwaenden sonst im Schwarz
             else { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(0.06)) }
         }
         .frame(maxWidth: big ? 330 : 180, maxHeight: big ? 260 : 60, alignment: .leading)
