@@ -51,12 +51,15 @@ if [ "$1" = update ]; then    # Kommt Diktat nach einem Update von selbst wieder
   printf 'import http.server,ssl,os\nos.chdir("/tmp/netz")\ns=http.server.ThreadingHTTPServer(("127.0.0.1",443),http.server.SimpleHTTPRequestHandler)\nc=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.load_cert_chain("/tmp/c.pem","/tmp/k.pem")\ns.socket=c.wrap_socket(s.socket,server_side=True)\ns.serve_forever()\n' > /tmp/netz.py
   sudo python3 /tmp/netz.py > /tmp/netz.log 2>&1 & sleep 2; echo "127.0.0.1 github.com" | sudo tee -a /etc/hosts >/dev/null; sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; echo "   Server sagt: $(t 10 curl -fsS https://github.com/Skael-GmbH/diktat/releases/latest/download/version.txt)"
   [ -n "$OHNE_DIENST" ] || sleep 6; csrutil status | sed "s/^/   /"; zeig "vorher"; steht() { /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' /Applications/Diktat.app/Contents/Info.plist; }; echo "   Version $(steht) -> $N"
+  # Mit Systemschutz schiesst macOS die neue Version ab, wenn launchd sie startet: Der Dienst ist auf das alte Programm festgelegt. Test-Macs haben
+  # den Schutz nicht, darum hier nachgestellt, bis Diktat anders zurueck ist und den Dienst neu anmeldet.
+  ( while [ ! -f /tmp/frei ]; do [ "$(steht)" = "$N" ] && for p in $(pgrep -x Diktat); do u=$(ps -Eww -o command= -p $p); case "$u" in *XPC_SERVICE_NAME=de.skael.diktat*) kill -9 $p; echo x >> /tmp/abgeschossen;; ?*) touch /tmp/frei;; esac; done; sleep .05; done ) 2>/dev/null &
   weg=0; da=0; ende=$((SECONDS + 330)); while [ $SECONDS -lt $ende ]; do
     if [ "$(steht)" = "$N" ]; then [ -n "$seit" ] || { seit=$SECONDS; echo "   $(date +%T) neue Version liegt da"; }
       if pgrep -x Diktat >/dev/null; then da=$((da + 1)); [ $da = 1 ] && echo "   $(date +%T) laeuft wieder, $((SECONDS - seit)) s danach"; else weg=$((weg + 1)); fi
       [ $((SECONDS - seit)) -gt 60 ] && break; fi; sleep 1; done
   [ -n "$seit" ] || { echo "FEHLER: Update kam nicht"; tail -8 "$D/diktat.log"; cat /tmp/netz.log | tail -5; exit 1; }
-  zeig "eine Minute nach dem Update"; echo "   weg: $weg s"; launchctl print "$L" | grep -E "state =|runs|last exit|needs|LWCR" | head -8; ls -t ~/Library/Logs/DiagnosticReports | grep -i diktat | head -3
+  zeig "eine Minute nach dem Update"; echo "   weg: $weg s, als Dienst abgeschossen: $(cat /tmp/abgeschossen 2>/dev/null | wc -l | tr -d " ") mal"; launchctl print "$L" | grep -E "state =|runs|last exit|needs|LWCR" | head -8; ls -t ~/Library/Logs/DiagnosticReports | grep -i diktat | head -3
   P=$(pgrep -x Diktat); [ "$(echo $P | wc -w | tr -d ' ')" = 1 ] && [ $weg -lt 15 ] && echo "ok: nach dem Update wieder da" || { echo "FEHLER: nach dem Update nicht da ($P, $weg s weg)"; schlecht=1; }
   [ -n "$P" ] && [ "$P" = "$(launchctl print "$L" | awk '/^\tpid = /{print $3}')" ] && echo "ok: laeuft als Dienst" || { echo "FEHLER: laeuft nicht als Dienst"; schlecht=1; }
   pkill -9 -x Diktat; sleep 14; pgrep -x Diktat >/dev/null && echo "ok: nach einem Absturz wieder da" || { echo "FEHLER: nach einem Absturz weg"; schlecht=1; }
