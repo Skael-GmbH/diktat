@@ -1,7 +1,7 @@
 #!/bin/bash
 # Geht die Notch nach jeder Art Screenshot noch mit der Maus auf, ohne Fn? Und wie sieht ein Verlauf mit Bildern bei fester Bildlaufleiste aus?
 # Nur fuer frische Test-Macs: aendert Freigaben.
-O=/tmp/bilder; mkdir -p $O; H="$(cd "$(dirname "$0")" && pwd)"; D=~/Library/Application\ Support/Diktat; T="/Library/Application Support/com.apple.TCC/TCC.db"; schlecht=0
+O=/tmp/bilder; mkdir -p $O; H="$(cd "$(dirname "$0")" && pwd)"; D=~/Library/Application\ Support/Diktat; T="/Library/Application Support/com.apple.TCC/TCC.db"; schlecht=0; ART=$1
 t() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 sw_vers -productVersion; t 90 swiftc -O "$H/fenster.swift" -o /tmp/fenster 2>&1 | grep error; [ -x /tmp/fenster ] || { echo "FEHLER: Hilfsprogramm fehlt"; exit 1; }
 darf() { sudo sqlite3 "$1" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$2','de.skael.diktat',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; }
@@ -13,7 +13,7 @@ defaults write -g AppleShowScrollBars Always
 [ "$1" = neu ] || { darf "$HOME$T" kTCCServiceSystemPolicyDesktopFolder; sudo killall tccd; killall tccd; sleep 1; defaults write de.skael.diktat kopiertesErklaert -bool true; }
 echo "Probe Text aus der Zwischenablage" | pbcopy
 t 20 open -g /Applications/Diktat.app; sleep 5; tail -3 "$D/diktat.log"
-if [ "$1" != einrichten ] && /tmp/fenster liste | grep -q "Diktat einrichten"; then
+if [ "$1" != einrichten ] && [ "$1" != zweit ] && /tmp/fenster liste | grep -q "Diktat einrichten"; then    # zweit: mit offenem Fenster
   t 10 /tmp/fenster ax de.skael.diktat "Mikrofon erlauben" druecken; sleep 2.5; for p in UserNotificationCenter universalAccessAuthWarn CoreServicesUIAgent; do t 10 /tmp/fenster ax $p '^(Allow|Erlauben|OK)$' druecken; done; sleep 2; t 10 screencapture -x $O/mikrofon.png
   set -- "$1" $(/tmp/fenster liste | grep "Diktat einrichten" | awk -F'|' '{split($3, a, " "); print a[2] + 14, a[3] + 14}'); [ -n "$2" ] && /tmp/fenster klick $2 $3; sleep 4; tail -3 "$D/diktat.log"; fi
 B=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.screens.js[0].frame.size.width')
@@ -27,7 +27,7 @@ auf() { weg; zu=$(hoehe); hin; offen=$(hoehe); bild "$1"
   schlecht=1; echo "FEHLER: $1, bleibt zu (${zu:-weg} -> ${offen:-weg})"; /tmp/fenster unter; set -- "$1" $(/tmp/fenster unter | awk '/Maus/{print $2, $3}')
   /tmp/fenster maus $(($2 + 25)) $3; /tmp/fenster maus $(($2 - 25)) $3; sleep 1.2; echo "   Maus in der Notch bewegt: $(hoehe)"
   weg; hin; echo "   noch einmal hin: $(hoehe)"; weg; sleep 6; hin; echo "   nach 6 s noch einmal hin: $(hoehe)"; bild "$1-spaeter"
-  weg; /tmp/fenster fn .1; sleep 2; hin; echo "   nach Fn: $(hoehe)"; bild "$1-nach-fn"; weg; }
+  weg; /tmp/fenster fn .1; sleep 2; hin; echo "   nach Fn: $(hoehe)"; bild "$1-nach-fn"; weg; [ "$ART" != zweit ] || { tail -5 "$D/diktat.log"; exit 1; }; }    # danach steht die Frage nach dem Mikrofon davor
 zeig() { echo "   $1: $(pgrep -x Diktat | tr '\n' ' ')Dienst: $(launchctl print "gui/$(id -u)/de.skael.diktat" 2>/dev/null | awk '/^\tpid = /{print $3}')"; lsappinfo list | grep -A6 '"Diktat"' | tr -s ' \t\n' ' ' | cut -c1-200 | sed 's/^/   ls: /'; echo; }
 # offen <Name> <mal>: Laesst sich das laufende Diktat oeffnen, wie per Doppelklick? Alle 5 Sekunden ein Versuch
 offen() { f=0; for i in $(seq "$2"); do e=$(t 15 open /Applications/Diktat.app 2>&1) || { f=$((f + 1)); echo "   $1, Versuch $i: $(echo "$e" | tail -1 | cut -c1-120)"; }; sleep 5; done; [ $f = 0 ] && echo "ok: $1 geoeffnet" || { echo "FEHLER: $1, $f von $2 mal"; schlecht=1; }; }
