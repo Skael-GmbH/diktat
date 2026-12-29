@@ -16,7 +16,7 @@ meldung() { local bis=$((SECONDS + $2)) weg=0
   pgrep -x Diktat >/dev/null || { fehler "$1, Diktat laeuft nicht"; return; }; echo "ok: $1 (weg: $weg mal 0,3 s), $(wer)"; }
 wer() { for p in $(pgrep -x Diktat); do echo "Prozess $p $(launchctl print "gui/$(id -u)/de.skael.diktat" 2>/dev/null | grep -q "pid = $p" && echo Dienst || echo geoeffnet)"; done | tr '\n' ' '; }
 B=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.screens.js[0].frame.size.width')
-hoehe() { /tmp/fenster liste | grep "Diktat" | awk '{print $NF}' | sort -n | tail -1; }
+hoehe() { /tmp/fenster liste | grep Diktat | awk -F'|' '{split($3, a, " "); if (a[1] > 20) print a[5]}' | sort -n | tail -1; }
 # notch <Name>: mit der Maus oben in die Mitte, ohne Fn
 notch() { /tmp/fenster maus $((B / 2)) 300; sleep 1; vor=$(hoehe); /tmp/fenster maus $((B / 2)) 0; sleep 1.5; nach=$(hoehe); t 10 screencapture -x "$O/notch_$(echo "$1" | tr -c 'a-zA-Z0-9\n' _).png"
   [ "${nach:-0}" -gt $((${vor:-0} + 60)) ] && echo "ok: $1, Notch geht auf ($vor -> $nach)" || fehler "$1, Notch geht nicht auf (${vor:-kein Fenster} -> ${nach:-kein Fenster})"; /tmp/fenster maus $((B / 2)) 500; sleep 1.5; }

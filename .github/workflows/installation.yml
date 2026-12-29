@@ -2,7 +2,7 @@
 name: Installation
 on:
   workflow_dispatch:
-    inputs: { version: { description: "Kopieren und Screenshots mit diesem Release, etwa v13. Leer: das neueste", default: "" }, nur: { description: "nur kopieren, oeffnen oder einfrieren", default: "" } }
+    inputs: { version: { description: "Kopieren und Screenshots mit diesem Release, etwa v13. Leer: das neueste", default: "" }, nur: { description: "nur kopieren, oeffnen, notch, meldung oder einfrieren", default: "" } }
   release: { types: [released] }    # nicht bei Vorabversionen
 permissions: { contents: read }
 jobs:
@@ -30,7 +30,7 @@ jobs:
         with: { name: "installation-${{ matrix.mac }}", path: schirm.png }
   kopieren:
     if: ${{ inputs.nur != 'einfrieren' }}
-    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: "${{ fromJSON(inputs.nur == 'oeffnen' && '[\"oeffnen\"]' || '[\"kopieren\",\"programme\",\"oeffnen\"]') }}" } }
+    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: "${{ fromJSON(contains('oeffnen notch meldung', inputs.nur || '-') && format('[\"{0}\"]', inputs.nur) || '[\"kopieren\",\"programme\",\"oeffnen\",\"notch\"]') }}" } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 5
     steps:

@@ -1,0 +1,32 @@
+#!/bin/bash
+# Geht die Notch nach jeder Art Screenshot noch mit der Maus auf, ohne Fn? Und wie sieht ein Verlauf mit Bildern bei fester Bildlaufleiste aus?
+# Danach die Gegenprobe: Wann meldet der Finder „nicht mehr geöffnet“? Nur fuer frische Test-Macs: aendert Freigaben.
+O=/tmp/bilder; mkdir -p $O; H="$(cd "$(dirname "$0")" && pwd)"; D=~/Library/Application\ Support/Diktat; T="/Library/Application Support/com.apple.TCC/TCC.db"; schlecht=0
+t() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+sw_vers -productVersion; t 90 swiftc -O "$H/fenster.swift" -o /tmp/fenster 2>&1 | grep error; [ -x /tmp/fenster ] || { echo "FEHLER: Hilfsprogramm fehlt"; exit 1; }
+darf() { sudo sqlite3 "$1" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$2','de.skael.diktat',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; }
+mkdir -p "$D/Zwischenablage"; echo "dk_$(printf 'P%.0s' $(seq 43))" > "$D/openrouter.key"; defaults write -g AppleShowScrollBars Always
+for s in kTCCServiceAccessibility; do darf "$T" $s; done; for s in kTCCServiceMicrophone kTCCServiceSystemPolicyDesktopFolder; do darf "$HOME$T" $s; done; sudo killall tccd; killall tccd; sleep 1
+defaults write de.skael.diktat eingerichtet -bool true; defaults write de.skael.diktat kopiertesErklaert -bool true
+J=$(date -u +%Y-%m-%dT%H:%M); echo "Probe Text aus der Zwischenablage" | pbcopy
+t 20 open -g /Applications/Diktat.app; sleep 5; tail -3 "$D/diktat.log"
+B=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.screens.js[0].frame.size.width')
+hoehe() { /tmp/fenster liste | grep Diktat | awk -F'|' '{split($3, a, " "); if (a[1] > 20) print a[5]}' | sort -n | tail -1; }
+weg() { /tmp/fenster maus $((B / 2)) 600; sleep 1.2; }; hin() { /tmp/fenster maus $((B / 2)) 0; sleep 1.2; }
+bild() { t 10 screencapture -x "$O/$1.png"; }
+taste() { t 10 osascript -e "tell application \"System Events\" to $1"; }
+# auf <Name>: Geht die Notch auf und wieder zu? Wenn nicht: Hilft Fn?
+auf() { weg; zu=$(hoehe); hin; offen=$(hoehe); bild "$1"
+  if [ "${offen:-0}" -gt $((${zu:-0} + 60)) ]; then weg; echo "ok: $1 ($zu -> $offen -> $(hoehe))"; else schlecht=1; echo "FEHLER: $1, bleibt zu (${zu:-weg} -> ${offen:-weg})"
+    weg; /tmp/fenster fn .1; sleep 2; hin; echo "   nach Fn: $(hoehe)"; bild "$1-nach-fn"; weg; fi; }
+auf 0-vorher
+taste 'key code 20 using {command down, shift down}'; sleep 3; auf 1-ganzer-Schirm
+taste 'key code 20 using {command down, shift down, control down}'; sleep 3; auf 2-ganzer-Schirm-kopiert
+taste 'key code 21 using {command down, shift down}'; sleep 1.5; /tmp/fenster zieh 200 300 600 550; sleep 3; auf 3-Ausschnitt
+taste 'key code 21 using {command down, shift down}'; sleep 1.5; taste 'key code 53'; sleep 1; auf 4-Ausschnitt-abgebrochen
+hin; taste 'key code 21 using {command down, shift down}'; sleep 1.5; /tmp/fenster zieh $((B / 2)) 60 $((B / 2 + 200)) 300; sleep 3; auf 5-Ausschnitt-bei-offener-Notch
+/tmp/fenster maus $((B / 2)) 0; taste 'key code 21 using {command down, shift down}'; sleep 1.5; /tmp/fenster zieh $((B / 2)) 0 $((B / 2 + 300)) 300; sleep 3; auf 6-Ausschnitt-ab-der-Notch
+taste 'key code 21 using {command down, shift down}'; sleep 1; taste 'key code 49'; sleep .5; /tmp/fenster klick $((B / 2)) 0; sleep 3; auf 7-Fenster-an-der-Notch
+taste 'key code 23 using {command down, shift down}'; sleep 2.5; taste 'key code 53'; sleep 1; auf 8-Leiste-abgebrochen
+taste 'key code 23 using {command down, shift down}'; sleep 2.5; taste 'key code 36'; sleep 4; auf 9-Leiste-Enter
+grep -c '"kind":"image"' "$D/Zwischenablage/verlauf.jsonl" | sed 's/^/Bilder im Verlauf: /'; tail -12 "$D/diktat.log"; exit $schlecht
