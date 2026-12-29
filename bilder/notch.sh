@@ -43,6 +43,14 @@ if [ "$1" = einrichten ]; then    # Wie beim ersten Mal: Fenster offen, Bedienun
   tail -12 "$D/diktat.log"; exit $schlecht
 fi
 auf 0-vorher
+if [ "$1" = tempo ]; then    # Wie schnell geht die Notch auf, vor und nach einem Screenshot, und was tut die App dabei?
+  mess() { weg; echo "$1: $(/tmp/fenster dauer $((B / 2))) ms"; }
+  for i in 1 2 3 4 5; do mess "TEMPO Ruhe"; done
+  for i in 1 2 3 4 5 6 7 8; do weg; taste 'key code 20 using {command down, shift down}'; [ $i = 3 ] && { sample Diktat 5 -file /tmp/bilder/probe.txt >/dev/null 2>&1 & }; sleep "$((i % 4))"
+    mess "TEMPO $((i % 4)) s nach Screenshot"; mess "TEMPO gleich noch einmal"; done
+  for i in 1 2 3; do mess "TEMPO Ruhe danach"; done; uptime; ps -Ao pcpu,comm -r | head -6
+  exit 0
+fi
 if [ "$1" = versuch ]; then    # Welche Art zu starten macht Diktat fuer „Oeffnen“ unerreichbar?
   L=de.skael.diktat; G="gui/$(id -u)"; mkdir -p ~/Library/LaunchAgents
   geht() { sleep 4; for i in 1 2; do e=$(t 15 open /Applications/Diktat.app 2>&1); r=$?; sleep 1; done; [ $r = 0 ] && r=erreichbar || r="-600"; echo "ERGEBNIS $1: $r, Prozess $(pgrep -x Diktat | tr '\n' ' ')"; lsappinfo info -only bundleid,pid,ApplicationType,LSLaunchedByLaunchServices,parentasn,launchedInQuarantine,session "$(lsappinfo find bundleid=$L | head -1)" | tr '\n' ' '; echo; }

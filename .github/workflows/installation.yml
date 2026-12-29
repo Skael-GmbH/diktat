@@ -30,7 +30,7 @@ jobs:
         with: { name: "installation-${{ matrix.mac }}", path: schirm.png }
   kopieren:
     if: ${{ inputs.nur != 'einfrieren' }}
-    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: "${{ fromJSON(contains('oeffnen notch meldung neu zweit dienst einrichten versuch schuss', inputs.nur || '-') && format('[\"{0}\"]', inputs.nur) || '[\"kopieren\",\"programme\",\"oeffnen\",\"notch\",\"neu\",\"meldung\",\"zweit\",\"dienst\",\"einrichten\",\"schuss\"]') }}" } }
+    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: "${{ fromJSON(contains('oeffnen notch meldung neu zweit dienst einrichten versuch schuss tempo', inputs.nur || '-') && format('[\"{0}\"]', inputs.nur) || '[\"kopieren\",\"programme\",\"oeffnen\",\"notch\",\"neu\",\"meldung\",\"zweit\",\"dienst\",\"einrichten\",\"schuss\"]') }}" } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 5
     steps:

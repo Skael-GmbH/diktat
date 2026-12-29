@@ -27,6 +27,12 @@ case "klick", "zieh":    // klick x y | zieh x1 y1 x2 y2
 case "maus":    // maus x y: hinfahren, nicht springen
     let to = CGPoint(x: Double(a[2])!, y: Double(a[3])!), from = CGEvent(source: nil)!.location
     for i in 1...20 { let k = Double(i) / 20; CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k), mouseButton: .left)?.post(tap: .cghidEventTap); usleep(12000) }
+case "dauer":    // dauer <x>: Maus von unten in die Notch. Wie viele Millisekunden, bis sie waechst und bis sie offen ist?
+    func high() -> Double { windows().filter { ($0[kCGWindowOwnerName as String] as? String) == "Diktat" && ($0[kCGWindowName as String] as? String ?? "").isEmpty }.map { ($0[kCGWindowBounds as String] as! [String: Double])["Height"]! }.max() ?? 0 }
+    let x = Double(a[2])!; for y in stride(from: 200.0, through: 0, by: -20) { CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: .left)?.post(tap: .cghidEventTap); usleep(8000) }
+    let t0 = Date(), h0 = high(); var grows = -1.0
+    while Date().timeIntervalSince(t0) < 6 { if high() > h0 + 60 { grows = Date().timeIntervalSince(t0) * 1000; break }; usleep(10000) }
+    print(Int(grows))
 case "unter":    // unter: Welche Fenster liegen, von vorn nach hinten, unter der Maus?
     let m = CGEvent(source: nil)!.location; print("  Maus", Int(m.x), Int(m.y))
     for w in windows() { let b = w[kCGWindowBounds as String] as! [String: Double]; if CGRect(x: b["X"]!, y: b["Y"]!, width: b["Width"]!, height: b["Height"]!).contains(m) { print("  darunter:", w[kCGWindowOwnerName as String] ?? "?", "|", w[kCGWindowName as String] ?? "", "| Ebene", w[kCGWindowLayer as String]!, "Deckkraft", w[kCGWindowAlpha as String] ?? "?", Int(b["Width"]!), Int(b["Height"]!)) } }
