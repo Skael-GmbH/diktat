@@ -193,8 +193,10 @@ private func state(_ e: AXUIElement) -> FieldState {
     return s
 }
 
+/// Nicht in freien Editoren auf Webseiten: Chrome zaehlt dort die Umbrueche zwischen Absaetzen nicht mit, eine neue leere Zeile sieht aus wie das
+/// Ende der vorigen (gemessen auf 15, 26 und 27). Da gilt nur, ob ein Diktat auf das andere folgt.
 private func character(_ e: AXUIElement, before caret: Int?) -> Character? {
-    guard let caret, caret > 0 else { return nil }
+    guard let caret, caret > 0, e.read("AXHighestEditableAncestor") == nil else { return nil }
     var range = CFRange(location: caret - 1, length: 1), value: CFTypeRef?
     if let place = AXValueCreate(.cfRange, &range),
        AXUIElementCopyParameterizedAttributeValue(e, kAXStringForRangeParameterizedAttribute as CFString, place, &value) == .success { return (value as? String)?.last }
