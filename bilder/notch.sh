@@ -28,7 +28,12 @@ offen() { f=0; for i in $(seq "$2"); do e=$(t 15 open /Applications/Diktat.app 2
 if [ "$1" = einrichten ]; then    # Wie beim ersten Mal: Fenster offen, Bedienungshilfen kommen zuletzt dazu, Fenster zu, Uebergabe an den Dienst
   zeig "Einrichten offen"; bild einrichten; darf "$T" kTCCServiceAccessibility; sudo killall tccd; sleep 1
   osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("com.apple.accessibility.api", $(), $(), true)'; sleep 4; bild einrichten-fertig
-  t 10 osascript -e 'tell application "System Events" to tell process "Diktat" to click button 1 of window 1'; sleep 1; zeig "Fenster zu"; auf e1-gleich-danach; sleep 12; zeig "Dienst uebernommen"; auf e2-Dienst; offen "Nach dem Einrichten" 4; auf e3-nach-dem-Oeffnen
+  set -- $(/tmp/fenster liste | grep "Diktat einrichten" | awk -F'|' '{split($3, a, " "); print a[2] + 14, a[3] + 14}'); /tmp/fenster klick $1 $2; /tmp/fenster maus $((B / 2)) 0
+  # Wer das Fenster schliesst und gleich zur Notch faehrt, liegt mit der Maus schon dort, wenn der Dienst uebernimmt.
+  sleep 14; /tmp/fenster liste | grep -q "Diktat einrichten" && { echo "FEHLER: Fenster noch offen"; schlecht=1; }; zeig "Dienst uebernommen"; bild e1-Maus-lag-schon-dort
+  h=$(hoehe); echo "   Maus lag schon dort: $h"; /tmp/fenster maus $((B / 2 + 40)) 1; sleep 1.2; h2=$(hoehe); echo "   in der Notch bewegt: $h2"
+  [ "${h2:-0}" -gt 150 ] && echo "ok: Notch offen, obwohl die Maus schon dort lag" || { echo "FEHLER: Notch bleibt zu, wenn die Maus schon dort lag"; schlecht=1; /tmp/fenster fn .1; sleep 2; echo "   nach Fn: $(hoehe)"; }
+  auf e2-Dienst; offen "Nach dem Einrichten" 4; auf e3-nach-dem-Oeffnen
   tail -12 "$D/diktat.log"; exit $schlecht
 fi
 auf 0-vorher
