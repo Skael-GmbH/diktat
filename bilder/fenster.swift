@@ -35,7 +35,8 @@ case "dauer":    // dauer <x>: Maus von unten in die Notch. Wie viele Millisekun
     print(Int(grows))
 case "feld":    // feld: Was verraet das Feld mit der Tastatur ueber die Stelle vor dem Cursor?
     func ask(_ e: AXUIElement, _ n: String, _ p: CFTypeRef? = nil) -> CFTypeRef? { var v: CFTypeRef?; _ = p.map { AXUIElementCopyParameterizedAttributeValue(e, n as CFString, $0, &v) } ?? AXUIElementCopyAttributeValue(e, n as CFString, &v); return v }
-    guard let f = ask(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute) else { print("kein Feld"); break }
+    let front = AXUIElementCreateApplication(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0); _ = ask(front, kAXRoleAttribute)    // weckt Chrome
+    guard let f = ask(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute) ?? ask(front, kAXFocusedUIElementAttribute) else { print("kein Feld in \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")"); break }
     let e = f as! AXUIElement; var r = CFRange(); if let v = ask(e, kAXSelectedTextRangeAttribute) { AXValueGetValue(v as! AXValue, .cfRange, &r) }
     func text(_ from: Int, _ n: Int) -> String { var q = CFRange(location: from, length: n); return (ask(e, kAXStringForRangeParameterizedAttribute, AXValueCreate(.cfRange, &q)) as? String).map { "\($0.debugDescription)" } ?? "-" }
     let line = ask(e, kAXLineForIndexParameterizedAttribute, r.location as CFNumber) as? Int; var lr = CFRange(location: -1, length: -1)
