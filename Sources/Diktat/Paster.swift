@@ -25,26 +25,36 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
     }
 
     /// Nacheinander aufrufen: ein zweiter Text darf die Zwischenablage nicht tauschen, bevor der erste im Feld ist.
-    static func deliver(_ text: String) async -> Delivery {
-        let front = NSWorkspace.shared.frontmostApplication
+    /// `begun`: Stand von `touched()`, als dieses Diktat anfing.
+    static func deliver(_ text: String, begun: UInt32) async -> Delivery {
+        let front = NSWorkspace.shared.frontmostApplication, pid = front?.processIdentifier ?? 0
         var field = FieldState()
-        let result = await paste(text, into: front, &field)
+        let result = await paste(text, into: front, follows: last.map { $0.pid == pid && begun <= $0.touched } ?? false, &field)
+        last = result == .pasted ? (pid, touched()) : nil
         Log.write("Einfuegen: \(front?.bundleIdentifier ?? "?"), \(field.role ?? "kein Element"), \(result)")
         return result
     }
 
-    private static func paste(_ text: String, into front: NSRunningApplication?, _ before: inout FieldState) async -> Delivery {
+    /// Wohin das letzte Diktat ging. Hat bis zum naechsten niemand getippt oder geklickt, steht der Cursor noch direkt dahinter. Das gilt
+    /// auch in Terminals, die ihren Text nicht verraten. Verglichen wird mit dem Anfang des naechsten: Fn selbst zaehlt beim Loslassen als Taste.
+    private static var last: (pid: pid_t, touched: UInt32)?
+    nonisolated static func touched() -> UInt32 {
+        [.keyDown, .leftMouseDown, .rightMouseDown].reduce(0) { $0 &+ CGEventSource.counterForEventType(.hidSystemState, eventType: $1) }
+    }
+
+    private static func paste(_ text: String, into front: NSRunningApplication?, follows: Bool, _ before: inout FieldState) async -> Delivery {
         let pasteboard = NSPasteboard.general
-        var stop: String?, field: AXUIElement?
+        var text = text, stop: String?, field: AXUIElement?, previous: Character?
         if !Permissions.trusted { stop = "Freigabe „\(AccessGuide.listName)“ fehlt" }
         else if IsSecureEventInputEnabled() { stop = "Ein Programm sperrt gerade die Tastatureingabe" }
         else {
             let pid = front?.processIdentifier ?? 0
-            (field, before) = await onAX { let f = focused(pid); return (f, f.map(state) ?? FieldState()) }
+            (field, before, previous) = await onAX { let f = focused(pid), s = f.map(state) ?? FieldState(); return (f, s, f.flatMap { character($0, before: s.caret) }) }
             if #available(macOS 27.3, *), await onAX({ refused(pid) }) { stop = "macOS lässt Diktat noch nicht in \(front?.localizedName ?? "diese App")" }
             else if kind(before, finder: front?.bundleIdentifier == "com.apple.finder") == .other { stop = "Kein Textfeld aktiv" }
         }
 
+        if stop == nil, needsGap(after: previous, follows: follows) { text = " " + text }
         pasteboard.clearContents()
         guard pasteboard.setString(text, forType: .string) else { return .lost }
         pasteboard.addTypes([ClipStore.mine], owner: nil)    // steht schon als Diktat im Verlauf
@@ -87,6 +97,11 @@ struct FieldState: Equatable {
 }
 
 extension Paster {
+    /// Ein Leerzeichen zwischen zwei Saetzen, auch nach Getipptem. Nicht am Anfang, nach einem Umbruch, einer Klammer auf oder dem Zeichen eines Terminals.
+    nonisolated static func needsGap(after previous: Character?, follows: Bool) -> Bool {
+        follows || previous.map { $0.isLetter || $0.isNumber || ".,;:!?…)]}%€“”»’".contains($0) } ?? false
+    }
+
     enum Kind { case field, other, unknown }
     enum Look { case arrived, unchanged, unsure }
 
@@ -170,6 +185,15 @@ private func state(_ e: AXUIElement) -> FieldState {
         s.caret = range.location; s.selected = range.length
     }
     return s
+}
+
+private func character(_ e: AXUIElement, before caret: Int?) -> Character? {
+    guard let caret, caret > 0 else { return nil }
+    var range = CFRange(location: caret - 1, length: 1), value: CFTypeRef?
+    if let place = AXValueCreate(.cfRange, &range),
+       AXUIElementCopyParameterizedAttributeValue(e, kAXStringForRangeParameterizedAttribute as CFString, place, &value) == .success { return (value as? String)?.last }
+    guard let all = e.read(kAXValueAttribute) as? NSString, caret <= all.length else { return nil }
+    return all.substring(with: NSRange(location: caret - 1, length: 1)).last
 }
 
 private extension AXUIElement {

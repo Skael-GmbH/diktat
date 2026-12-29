@@ -119,10 +119,6 @@ import Security
         }
         try? files.removeItem(at: new); try? files.removeItem(at: app.deletingLastPathComponent())
         Log.write("Version \(version) eingesetzt, starte neu")
-        // Den Dienst startet launchd nach exit(1) selbst neu. Wer ihn abgeschaltet hat, bekommt die App so zurueck.
-        if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != "de.skael.diktat" {
-            let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", "sleep 2; open -g \"$0\"", me.path]; try? p.run()
-        }
-        exit(1)
+        exit(0)    // nicht 1: launchd duerfte die neue nicht starten. Das tut der Helfer aus ihrem Selbsttest, siehe Autostart.returnAfterUpdate.
     }
 }

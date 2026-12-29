@@ -9,8 +9,15 @@ import SwiftUI
 enum SelfTest {
     static func run(_ args: [String]) -> Never {
         switch args[0] {
-        case "--test": steps(); gestures(); segments(); voice(); MainActor.assumeIsolated { history() }; print("ok"); exit(0)
+        case "--test": steps(); gestures(); segments(); voice(); MainActor.assumeIsolated { history() }; 
+            for (before, follows, gap) in [("n", false, true), (".", false, true), ("?", false, true), ("“", false, true), ("7", false, true), (nil, false, false), (" ", false, false), ("\u{a0}", false, false), ("\n", false, false),
+                                           ("(", false, false), ("„", false, false), ("/", false, false), ("@", false, false), ("❯", false, false), (nil, true, true)] as [(Character?, Bool, Bool)] {
+                check(Paster.needsGap(after: before, follows: follows) == gap, "Leerzeichen nach \(before.map(String.init) ?? "nichts")")
+            }
+            Autostart.returnAfterUpdate(); print("ok"); exit(0)
         case "--probe": probe(args)
+        // Nacheinander in die vorderste App, „#36“ drueckt dazwischen Enter: bilder/leerzeichen.sh prueft, was dort steht.
+        case "--einfuegen": MainActor.assumeIsolated { deliver(Array(args.dropFirst())) }
         case "--notch": MainActor.assumeIsolated { _ = NSApplication.shared; let wrong = NotchController.hoverTest(); print(wrong.isEmpty ? "ok: Notch und Maus" : "FEHLER: Notch und Maus: \(wrong)"); exit(wrong.isEmpty ? 0 : 1) }; exit(0)
         case "--fern" where args.count == 3: FileHandle.standardOutput.write(ClipStore.readRemote(args[1], Int(args[2]) ?? -1)); exit(0)
         case "--bild" where args.count == 2: MainActor.assumeIsolated { pictures(URL(fileURLWithPath: args[1])) }; exit(0)
@@ -21,6 +28,19 @@ enum SelfTest {
             do { try Updater.verify(URL(fileURLWithPath: args[1])); print("ja"); exit(0) } catch { print("nein: \(error.localizedDescription)"); exit(1) }
         default: print("--test | --probe datei.wav [tempo]"); exit(2)
         }
+    }
+
+    @MainActor private static func deliver(_ parts: [String]) -> Never {
+        Task {
+            for part in parts {
+                if part.hasPrefix("#"), let code = CGKeyCode(part.dropFirst()) {
+                    for down in [true, false] { CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap) }
+                } else { print(await Paster.deliver(part, begun: Paster.touched())) }
+                try? await Task.sleep(for: .seconds(0.7))
+            }
+            exit(0)
+        }
+        while true { RunLoop.main.run() }
     }
 
     private static func check(_ ok: Bool, _ what: String) { if !ok { print("FEHLER: \(what)"); exit(1) } }

@@ -5,7 +5,7 @@ import ServiceManagement
 /// Start bei der Anmeldung, und nach einem Absturz von selbst wieder. Wer aus dem Quelltext baut, bekommt das von install.sh.
 @MainActor enum Autostart {
     nonisolated static let label = "de.skael.diktat"
-    static let byScript = FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist")
+    nonisolated static let byScript = FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist")
 
     /// Aus dem DMG oder aus „Downloads“ gestartet: in „Programme“ umziehen und dort weitermachen. Eine aeltere Version wird ersetzt.
     static func moveHome() {
@@ -38,6 +38,24 @@ import ServiceManagement
     static func reopen(_ path: String = Bundle.main.bundlePath, _ flag: String = "", eject: String = "") -> Never {
         _ = try? Process.run(URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", "sleep 1; open \"$0\" ${1:+--args \"$1\"}; [ -d \"$2\" ] && hdiutil detach -quiet \"$2\"", path, flag, eject])
         exit(0)
+    }
+
+    /// Hat es jemand in den Systemeinstellungen abgeschaltet?
+    nonisolated static var refused: Bool { !byScript && Bundle.main.bundlePath.hasPrefix("/Applications/") && SMAppService.agent(plistName: "\(label).plist").status == .requiresApproval }
+
+    /// Der Dienst ist auf genau das Programm festgelegt, mit dem er angemeldet wurde. Nach einem Update schiesst macOS darum das neue ab, sobald
+    /// launchd es startet („Code Signature Invalid“), und Diktat blieb weg, bis es jemand oeffnete. Also oeffnen wir es selbst, und `ensure` meldet den Dienst neu an.
+    /// Das laeuft im Selbsttest der neuen Version, bevor die alte sie einsetzt: So kommen auch Versionen durch, die davon noch nichts wissen.
+    /// Wartet auf das Ende der alten und tut nichts, wenn dann keine neue daliegt. `set -m`: eigene Prozessgruppe, sonst raeumt launchd den Helfer mit ab.
+    nonisolated static func returnAfterUpdate() {
+        guard Bundle.main.bundlePath == Paths.base.appendingPathComponent("Update/Diktat.app").path else { return }
+        let script = """
+        set -m; (while kill -0 $0; do sleep 3; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep 1
+        [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' /Applications/Diktat.app/Contents/Info.plist)" = $1 ] || exit
+        pgrep -U $(id -u) -x Diktat || open -g /Applications/Diktat.app; sleep 2; done) >/dev/null 2>&1 &
+        """
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", script, "\(getppid())", "\(Updater.build)"]
+        try? p.run(); p.waitUntilExit()
     }
 
     static func ensure(idle: @escaping () -> Bool) {

@@ -17,12 +17,13 @@ final class App: NSObject, NSApplicationDelegate {
     private let setup = Setup()
 
     private struct Live { let id: String; let recorder: Recorder; var locked = false; var live = false; var lost = false; var free = false
-                          let since = Date(); let keys = App.keysPressed(); let awake: NSObjectProtocol }
+                          let since = Date(); let keys = App.keysPressed(), touched = Paster.touched(); let awake: NSObjectProtocol }
     private var live: Live?
     private var jobs: [String: [Task<Void, Never>]] = [:]    // je Aufnahme ihre laufenden Abschnitte
     private var pending: Set<String> = []                     // gestoppt, Text noch nicht fertig
     private var delivery: Task<Void, Never>?                  // Einfuegen streng nacheinander
     private var hindrances: [Hindrance] = []
+    private var unattended = false                            // „Anmeldeobjekte“ laesst Diktat nicht von selbst starten
     private var warned: Set<String> = []
     private var checkedAt = Date.distantPast
     private var axWait: Timer?
@@ -250,7 +251,7 @@ final class App: NSObject, NSApplicationDelegate {
         done.recorder.stop { [weak self] total in
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 ProcessInfo.processInfo.endActivity(done.awake)
-                self?.finish(done.id, total: total, gap: Date().timeIntervalSince(done.since) - total, typed: typed)
+                self?.finish(done.id, total: total, gap: Date().timeIntervalSince(done.since) - total, typed: typed, begun: done.touched)
             } }
         }
     }
@@ -287,7 +288,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     /// `gap`: so lange lief die Aufnahme, ohne dass Ton auf die Platte kam. Der Anlauf des Mikrofons (unter 3 s) zaehlt nicht.
-    private func finish(_ id: String, total: Double, gap: Double, typed: Bool) {
+    private func finish(_ id: String, total: Double, gap: Double, typed: Bool, begun: UInt32) {
         guard let rec = store.get(id) else { return }
         // Versehentlicher Tap (z. B. Fn+Pfeil)? Das Hinhoeren dauert beim ersten Mal, darum abseits des Haupt-Threads.
         let slip = total < (typed ? 10 : 1.2) && rec.segments.reduce(0, { $0 + $1.voiced }) < Transcriber.leastVoiced
@@ -312,7 +313,7 @@ final class App: NSObject, NSApplicationDelegate {
             settle(id)
             await before?.value
             var landed = false
-            if let rec = store.get(id), rec.status == .done { landed = await deliver(rec) }
+            if let rec = store.get(id), rec.status == .done { landed = await deliver(rec, begun: begun) }
             pending.remove(id)
             if landed {
                 arrived?.cancel()
@@ -343,9 +344,9 @@ final class App: NSObject, NSApplicationDelegate {
     /// Fuegt dort ein, wo beim Fertigwerden die Tastatur ist.
     /// ponytail: wer in den ein, zwei Sekunden danach das Fenster wechselt, bekommt den Text im neuen. Stoert das: Ziel beim Loslassen merken.
     /// true = angekommen, dann genuegt der kleine Haken. Eine Karte gibt es nur, wenn etwas zu tun ist.
-    private func deliver(_ rec: Recording) async -> Bool {
+    private func deliver(_ rec: Recording, begun: UInt32) async -> Bool {
         var notice: NotchNotice
-        switch await Paster.deliver(rec.text) {
+        switch await Paster.deliver(rec.text, begun: begun) {
         case .pasted:
             Health.count(.eingefuegt)
             guard rec.gap != nil else { return true }
@@ -587,7 +588,7 @@ final class App: NSObject, NSApplicationDelegate {
         apply(quiet: quiet)
         guard deep, force || Date().timeIntervalSince(checkedAt) > 600 else { return }
         checkedAt = Date()
-        Task { hindrances = await transcriber.check(); apply(quiet: quiet) }
+        Task { unattended = await Task.detached { Autostart.refused }.value; hindrances = await transcriber.check(); apply(quiet: quiet) }
     }
 
     private func apply(quiet: Bool) {
@@ -598,6 +599,10 @@ final class App: NSObject, NSApplicationDelegate {
                               fix: Permissions.accessPage, blocking: false))
         }
         if remembersCopies, let hurdle = Permissions.shots(clips.denied) { all.append(hurdle) }
+        if Setup.done, unattended {
+            all.append(Hurdle(title: "Diktat startet nicht von selbst", detail: "Es ist unter „Anmeldeobjekte“ ausgeschaltet. Nach einem Neustart oder Absturz bliebe es weg.",
+                              fix: .page(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!), blocking: false))
+        }
         if rival?.app?.isTerminated == true { rival = nil }
         if let rival {
             let name = rival.app?.localizedName
