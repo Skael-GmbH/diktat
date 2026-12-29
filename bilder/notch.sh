@@ -8,6 +8,7 @@ darf() { sudo sqlite3 "$1" "insert or replace into access (service,client,client
 mkdir -p "$D/Zwischenablage"; echo "dk_$(printf 'P%.0s' $(seq 43))" > "$D/openrouter.key"
 darf "$T" kTCCServiceAccessibility; darf "$HOME$T" kTCCServiceMicrophone; sudo killall tccd; killall tccd; sleep 1
 defaults write de.skael.diktat eingerichtet -bool true
+[ "$1" = einrichten ] && { defaults delete de.skael.diktat eingerichtet; sudo sqlite3 "$T" "delete from access where client='de.skael.diktat'"; sudo killall tccd; sleep 1; }
 defaults write -g AppleShowScrollBars Always
 [ "$1" = neu ] || { darf "$HOME$T" kTCCServiceSystemPolicyDesktopFolder; sudo killall tccd; killall tccd; sleep 1; defaults write de.skael.diktat kopiertesErklaert -bool true; }
 echo "Probe Text aus der Zwischenablage" | pbcopy
@@ -21,7 +22,21 @@ taste() { t 10 osascript -e "tell application \"System Events\" to $1"; }
 auf() { weg; zu=$(hoehe); hin; offen=$(hoehe); bild "$1"
   if [ "${offen:-0}" -gt $((${zu:-0} + 60)) ]; then weg; echo "ok: $1 ($zu -> $offen -> $(hoehe))"; else schlecht=1; echo "FEHLER: $1, bleibt zu (${zu:-weg} -> ${offen:-weg})"
     weg; /tmp/fenster fn .1; sleep 2; hin; echo "   nach Fn: $(hoehe)"; bild "$1-nach-fn"; weg; fi; }
+zeig() { echo "   $1: $(pgrep -x Diktat | tr '\n' ' ')Dienst: $(launchctl print "gui/$(id -u)/de.skael.diktat" 2>/dev/null | awk '/^\tpid = /{print $3}')"; lsappinfo list | grep -A6 '"Diktat"' | tr -s ' \t\n' ' ' | cut -c1-420 | sed 's/^/   ls: /'; }
+# offen <Name> <mal>: Laesst sich das laufende Diktat oeffnen, wie per Doppelklick? Alle 5 Sekunden ein Versuch
+offen() { f=0; for i in $(seq "$2"); do e=$(t 15 open /Applications/Diktat.app 2>&1) || { f=$((f + 1)); echo "   $1, Versuch $i: $(echo "$e" | tail -1 | cut -c1-120)"; }; sleep 5; done; [ $f = 0 ] && echo "ok: $1 geoeffnet" || { echo "FEHLER: $1, $f von $2 mal"; schlecht=1; }; }
+if [ "$1" = einrichten ]; then    # Wie beim ersten Mal: Fenster offen, Bedienungshilfen kommen zuletzt dazu, Fenster zu, Uebergabe an den Dienst
+  zeig "Einrichten offen"; bild einrichten; darf "$T" kTCCServiceAccessibility; sudo killall tccd; sleep 1
+  osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("com.apple.accessibility.api", $(), $(), true)'; sleep 4; bild einrichten-fertig
+  t 10 osascript -e 'tell application "System Events" to tell process "Diktat" to click button 1 of window 1'; sleep 1; zeig "Fenster zu"; auf e1-gleich-danach; sleep 12; zeig "Dienst uebernommen"; auf e2-Dienst; offen "Nach dem Einrichten" 4; auf e3-nach-dem-Oeffnen
+  tail -12 "$D/diktat.log"; exit $schlecht
+fi
 auf 0-vorher
+if [ "$1" = dienst ]; then
+  sleep 8; zeig "Erster Start"; offen "Erster Start" 2
+  for n in 1 2; do osascript -e 'tell application id "de.skael.diktat" to quit'; sleep 2; zeig "beendet"; t 15 open /Applications/Diktat.app; sleep 14; zeig "wieder geoeffnet $n"; auf "$n-wieder-geoeffnet"; offen "Wieder geoeffnet $n" 4; zeig "danach"; auf "$n-danach"; done
+  tail -12 "$D/diktat.log"; exit $schlecht
+fi
 if [ "$1" = zweit ]; then
   clang -fno-objc-arc -w -framework Cocoa "$H/zweit.m" -o /tmp/zweit || exit 1
   # Wo wartet die Notch? Die Mitte ihres kleinen Fensters, sonst sucht der Test auf dem falschen Bildschirm.
