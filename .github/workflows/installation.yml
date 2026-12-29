@@ -2,7 +2,7 @@
 name: Installation
 on:
   workflow_dispatch:
-    inputs: { version: { description: "Kopieren und Screenshots mit diesem Release, etwa v13. Leer: das neueste", default: "" }, nur: { description: "nur kopieren oder nur einfrieren", default: "" } }
+    inputs: { version: { description: "Kopieren und Screenshots mit diesem Release, etwa v13. Leer: das neueste", default: "" }, nur: { description: "nur kopieren, oeffnen oder einfrieren", default: "" } }
   release: { types: [released] }    # nicht bei Vorabversionen
 permissions: { contents: read }
 jobs:
@@ -30,7 +30,7 @@ jobs:
         with: { name: "installation-${{ matrix.mac }}", path: schirm.png }
   kopieren:
     if: ${{ inputs.nur != 'einfrieren' }}
-    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: [kopieren, programme] } }
+    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: "${{ fromJSON(inputs.nur == 'oeffnen' && '[\"oeffnen\"]' || '[\"kopieren\",\"programme\",\"oeffnen\"]') }}" } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 5
     steps:
@@ -42,7 +42,7 @@ jobs:
         uses: actions/upload-artifact@v5
         with: { name: "${{ matrix.was }}-${{ matrix.mac }}", path: /tmp/bilder }
   einfrieren:
-    if: ${{ inputs.version && inputs.nur != 'kopieren' }}
+    if: ${{ inputs.version && (inputs.nur == '' || inputs.nur == 'einfrieren') }}
     strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27] } }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 5

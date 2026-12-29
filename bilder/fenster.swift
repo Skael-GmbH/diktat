@@ -24,6 +24,9 @@ case "klick", "zieh":    // klick x y | zieh x1 y1 x2 y2
     post(.mouseMoved, from); usleep(200000); post(.leftMouseDown, from); usleep(150000)
     if from != to { for i in 1...40 { let k = Double(i) / 40; post(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k)) }; usleep(600000) }
     post(.leftMouseUp, to)
+case "maus":    // maus x y: hinfahren, nicht springen
+    let to = CGPoint(x: Double(a[2])!, y: Double(a[3])!), from = CGEvent(source: nil)!.location
+    for i in 1...20 { let k = Double(i) / 20; CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k), mouseButton: .left)?.post(tap: .cghidEventTap); usleep(12000) }
 case "ax":    // ax <Name des Prozesses> <Muster> [druecken]
     let app = NSWorkspace.shared.runningApplications.first { ($0.bundleIdentifier ?? "") == a[2] || ($0.executableURL?.lastPathComponent ?? "") == a[2] }
     guard let app else { print("laeuft nicht:", a[2]); exit(1) }
