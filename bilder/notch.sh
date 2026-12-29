@@ -13,6 +13,9 @@ defaults write -g AppleShowScrollBars Always
 [ "$1" = neu ] || { darf "$HOME$T" kTCCServiceSystemPolicyDesktopFolder; sudo killall tccd; killall tccd; sleep 1; defaults write de.skael.diktat kopiertesErklaert -bool true; }
 echo "Probe Text aus der Zwischenablage" | pbcopy
 t 20 open -g /Applications/Diktat.app; sleep 5; tail -3 "$D/diktat.log"
+if [ "$1" != einrichten ] && /tmp/fenster liste | grep -q "Diktat einrichten"; then
+  t 10 /tmp/fenster ax de.skael.diktat "Mikrofon erlauben" druecken; sleep 2.5; for p in UserNotificationCenter universalAccessAuthWarn CoreServicesUIAgent; do t 10 /tmp/fenster ax $p '^(Allow|Erlauben|OK)$' druecken; done; sleep 2; t 10 screencapture -x $O/mikrofon.png
+  set -- "$1" $(/tmp/fenster liste | grep "Diktat einrichten" | awk -F'|' '{split($3, a, " "); print a[2] + 14, a[3] + 14}'); [ -n "$2" ] && /tmp/fenster klick $2 $3; sleep 4; tail -3 "$D/diktat.log"; fi
 B=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.screens.js[0].frame.size.width')
 hoehe() { /tmp/fenster liste | grep Diktat | awk -F'|' '{split($3, a, " "); if (a[1] > 20) print a[5]}' | sort -n | tail -1; }
 weg() { /tmp/fenster maus $((B / 2)) 600; sleep 1.2; }; hin() { /tmp/fenster maus $((B / 2)) 0; sleep 1.2; }
@@ -20,8 +23,11 @@ bild() { t 10 screencapture -x "$O/$1.png"; }
 taste() { t 10 osascript -e "tell application \"System Events\" to $1"; }
 # auf <Name>: Geht die Notch auf und wieder zu? Wenn nicht: Hilft Fn?
 auf() { weg; zu=$(hoehe); hin; offen=$(hoehe); bild "$1"
-  if [ "${offen:-0}" -gt $((${zu:-0} + 60)) ]; then weg; echo "ok: $1 ($zu -> $offen -> $(hoehe))"; else schlecht=1; echo "FEHLER: $1, bleibt zu (${zu:-weg} -> ${offen:-weg})"
-    weg; /tmp/fenster fn .1; sleep 2; hin; echo "   nach Fn: $(hoehe)"; bild "$1-nach-fn"; weg; fi; }
+  if [ "${offen:-0}" -gt $((${zu:-0} + 60)) ]; then weg; echo "ok: $1 ($zu -> $offen -> $(hoehe))"; return; fi
+  schlecht=1; echo "FEHLER: $1, bleibt zu (${zu:-weg} -> ${offen:-weg})"; /tmp/fenster unter; set -- "$1" $(/tmp/fenster unter | awk '/Maus/{print $2, $3}')
+  /tmp/fenster maus $(($2 + 25)) $3; /tmp/fenster maus $(($2 - 25)) $3; sleep 1.2; echo "   Maus in der Notch bewegt: $(hoehe)"
+  weg; hin; echo "   noch einmal hin: $(hoehe)"; weg; sleep 6; hin; echo "   nach 6 s noch einmal hin: $(hoehe)"; bild "$1-spaeter"
+  weg; /tmp/fenster fn .1; sleep 2; hin; echo "   nach Fn: $(hoehe)"; bild "$1-nach-fn"; weg; }
 zeig() { echo "   $1: $(pgrep -x Diktat | tr '\n' ' ')Dienst: $(launchctl print "gui/$(id -u)/de.skael.diktat" 2>/dev/null | awk '/^\tpid = /{print $3}')"; lsappinfo list | grep -A6 '"Diktat"' | tr -s ' \t\n' ' ' | cut -c1-200 | sed 's/^/   ls: /'; echo; }
 # offen <Name> <mal>: Laesst sich das laufende Diktat oeffnen, wie per Doppelklick? Alle 5 Sekunden ein Versuch
 offen() { f=0; for i in $(seq "$2"); do e=$(t 15 open /Applications/Diktat.app 2>&1) || { f=$((f + 1)); echo "   $1, Versuch $i: $(echo "$e" | tail -1 | cut -c1-120)"; }; sleep 5; done; [ $f = 0 ] && echo "ok: $1 geoeffnet" || { echo "FEHLER: $1, $f von $2 mal"; schlecht=1; }; }
@@ -61,11 +67,20 @@ if [ "$1" = dienst ]; then
   for n in 1 2; do osascript -e 'tell application id "de.skael.diktat" to quit'; sleep 2; zeig "beendet"; t 15 open /Applications/Diktat.app; sleep 14; zeig "wieder geoeffnet $n"; auf "$n-wieder-geoeffnet"; offen "Wieder geoeffnet $n" 4; zeig "danach"; auf "$n-danach"; done
   tail -12 "$D/diktat.log"; exit $schlecht
 fi
-if [ "$1" = zweit ]; then
+if [ "$1" = zweit ] || [ "$1" = schuss ]; then
   clang -fno-objc-arc -w -framework Cocoa "$H/zweit.m" -o /tmp/zweit || exit 1
   # Wo wartet die Notch? Die Mitte ihres kleinen Fensters, sonst sucht der Test auf dem falschen Bildschirm.
   hin() { p=$(/tmp/fenster liste | grep Diktat | awk -F'|' '{split($3, a, " "); if (a[1] > 20 && a[5] < 200) print int(a[2] + a[4] / 2), a[3]}' | head -1); /tmp/fenster maus ${p:-$((B / 2)) 0}; sleep 1.2; }
   weg() { /tmp/fenster maus 300 500; sleep 1.2; }
+  if [ "$1" = schuss ]; then    # viele Screenshots mit zwei Bildschirmen; die Maus ist mal woanders, mal in der offenen Notch, mal gerade unterwegs
+    /tmp/zweit 1920 1080 170 rechts > /tmp/z.txt & sleep 5; cat /tmp/z.txt; auf angesteckt
+    for i in $(seq 12); do case $((i % 3)) in
+      0) weg; taste 'key code 20 using {command down, shift down}';;
+      1) hin; taste 'key code 20 using {command down, shift down}';;
+      2) taste 'key code 20 using {command down, shift down}' & for _ in 1 2 3; do hin; weg; done;; esac
+      sleep "$((i % 4))"; auf "Schuss-$i-Art-$((i % 3))"; done
+    tail -5 "$D/diktat.log"; exit $schlecht
+  fi
   for wie in "oben" "rechts" "oben haupt" "rechts haupt"; do n=$(echo "$wie" | tr ' ' -)
     /tmp/zweit 1920 1080 26 $wie > /tmp/z.txt & sleep 5; cat /tmp/z.txt; /tmp/fenster liste | grep Diktat; auf "$n-angesteckt"
     vor=$(grep -c '"kind":"image"' "$D/Zwischenablage/verlauf.jsonl"); taste 'key code 20 using {command down, shift down}'; sleep 3; auf "$n-nach-Screenshot"

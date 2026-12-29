@@ -27,6 +27,9 @@ case "klick", "zieh":    // klick x y | zieh x1 y1 x2 y2
 case "maus":    // maus x y: hinfahren, nicht springen
     let to = CGPoint(x: Double(a[2])!, y: Double(a[3])!), from = CGEvent(source: nil)!.location
     for i in 1...20 { let k = Double(i) / 20; CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k), mouseButton: .left)?.post(tap: .cghidEventTap); usleep(12000) }
+case "unter":    // unter: Welche Fenster liegen, von vorn nach hinten, unter der Maus?
+    let m = CGEvent(source: nil)!.location; print("  Maus", Int(m.x), Int(m.y))
+    for w in windows() { let b = w[kCGWindowBounds as String] as! [String: Double]; if CGRect(x: b["X"]!, y: b["Y"]!, width: b["Width"]!, height: b["Height"]!).contains(m) { print("  darunter:", w[kCGWindowOwnerName as String] ?? "?", "|", w[kCGWindowName as String] ?? "", "| Ebene", w[kCGWindowLayer as String]!, "Deckkraft", w[kCGWindowAlpha as String] ?? "?", Int(b["Width"]!), Int(b["Height"]!)) } }
 case "ax":    // ax <Name des Prozesses> <Muster> [druecken]
     let app = NSWorkspace.shared.runningApplications.first { ($0.bundleIdentifier ?? "") == a[2] || ($0.executableURL?.lastPathComponent ?? "") == a[2] }
     guard let app else { print("laeuft nicht:", a[2]); exit(1) }
