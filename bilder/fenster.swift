@@ -33,6 +33,14 @@ case "dauer":    // dauer <x>: Maus von unten in die Notch. Wie viele Millisekun
     let t0 = Date(), h0 = high(); var grows = -1.0
     while Date().timeIntervalSince(t0) < 6 { if high() > h0 + 60 { grows = Date().timeIntervalSince(t0) * 1000; break }; usleep(10000) }
     print(Int(grows))
+case "feld":    // feld: Was verraet das Feld mit der Tastatur ueber die Stelle vor dem Cursor?
+    func ask(_ e: AXUIElement, _ n: String, _ p: CFTypeRef? = nil) -> CFTypeRef? { var v: CFTypeRef?; _ = p.map { AXUIElementCopyParameterizedAttributeValue(e, n as CFString, $0, &v) } ?? AXUIElementCopyAttributeValue(e, n as CFString, &v); return v }
+    guard let f = ask(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute) else { print("kein Feld"); break }
+    let e = f as! AXUIElement; var r = CFRange(); if let v = ask(e, kAXSelectedTextRangeAttribute) { AXValueGetValue(v as! AXValue, .cfRange, &r) }
+    func text(_ from: Int, _ n: Int) -> String { var q = CFRange(location: from, length: n); return (ask(e, kAXStringForRangeParameterizedAttribute, AXValueCreate(.cfRange, &q)) as? String).map { "\($0.debugDescription)" } ?? "-" }
+    let line = ask(e, kAXLineForIndexParameterizedAttribute, r.location as CFNumber) as? Int; var lr = CFRange(location: -1, length: -1)
+    if let line, let v = ask(e, kAXRangeForLineParameterizedAttribute, line as CFNumber) { AXValueGetValue(v as! AXValue, .cfRange, &lr) }
+    print("FELD \(ask(e, kAXRoleAttribute) as? String ?? "?") Cursor \(r.location) Laenge \(ask(e, kAXNumberOfCharactersAttribute) as? Int ?? -1) davor \(text(r.location - 1, 1)) drei \(text(max(0, r.location - 3), 3)) danach \(text(r.location, 1)) Zeile \(line ?? -1) Zeilenbereich \(lr.location)+\(lr.length) Cursorzeile \(ask(e, kAXInsertionPointLineNumberAttribute) as? Int ?? -1) Wert \((ask(e, kAXValueAttribute) as? String ?? "-").debugDescription)")
 case "unter":    // unter: Welche Fenster liegen, von vorn nach hinten, unter der Maus?
     let m = CGEvent(source: nil)!.location; print("  Maus", Int(m.x), Int(m.y))
     for w in windows() { let b = w[kCGWindowBounds as String] as! [String: Double]; if CGRect(x: b["X"]!, y: b["Y"]!, width: b["Width"]!, height: b["Height"]!).contains(m) { print("  darunter:", w[kCGWindowOwnerName as String] ?? "?", "|", w[kCGWindowName as String] ?? "", "| Ebene", w[kCGWindowLayer as String]!, "Deckkraft", w[kCGWindowAlpha as String] ?? "?", Int(b["Width"]!), Int(b["Height"]!)) } }
