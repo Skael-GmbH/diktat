@@ -44,6 +44,24 @@ if [ "$1" = einrichten ]; then    # Wie beim ersten Mal: Fenster offen, Bedienun
   auf e2-Dienst; offen "Nach dem Einrichten" 4; auf e3-nach-dem-Oeffnen
   tail -12 "$D/diktat.log"; exit $schlecht
 fi
+if [ "$1" = update ]; then    # Kommt Diktat nach einem Update von selbst wieder? Mit dem echten Weg der alten Version, nur GitHub ist hier ein eigener Server.
+  N=${NACH#v}; L="gui/$(id -u)/de.skael.diktat"; W=/tmp/netz; R=$W/Skael-GmbH/diktat/releases; mkdir -p $R/latest/download $R/download/v$N; cp /tmp/nach/Diktat.zip $R/download/v$N/; echo $N > $R/latest/download/version.txt
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout /tmp/k.pem -out /tmp/c.pem -subj /CN=github.com -addext subjectAltName=DNS:github.com -addext extendedKeyUsage=serverAuth 2>/dev/null
+  sudo security authorizationdb write com.apple.trust-settings.admin allow 2>/dev/null; t 20 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /tmp/c.pem || { echo "FEHLER: Zertifikat"; exit 1; }
+  printf 'import http.server,ssl,os\nos.chdir("/tmp/netz")\ns=http.server.ThreadingHTTPServer(("127.0.0.1",443),http.server.SimpleHTTPRequestHandler)\nc=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.load_cert_chain("/tmp/c.pem","/tmp/k.pem")\ns.socket=c.wrap_socket(s.socket,server_side=True)\ns.serve_forever()\n' > /tmp/netz.py
+  sudo python3 /tmp/netz.py > /tmp/netz.log 2>&1 & sleep 2; echo "127.0.0.1 github.com" | sudo tee -a /etc/hosts >/dev/null; sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; echo "   Server sagt: $(t 10 curl -fsS https://github.com/Skael-GmbH/diktat/releases/latest/download/version.txt)"
+  [ -n "$OHNE_DIENST" ] || sleep 6; zeig "vorher"; steht() { /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' /Applications/Diktat.app/Contents/Info.plist; }; echo "   Version $(steht) -> $N"
+  weg=0; da=0; ende=$((SECONDS + 330)); while [ $SECONDS -lt $ende ]; do
+    if [ "$(steht)" = "$N" ]; then [ -n "$seit" ] || { seit=$SECONDS; echo "   $(date +%T) neue Version liegt da"; }
+      if pgrep -x Diktat >/dev/null; then da=$((da + 1)); [ $da = 1 ] && echo "   $(date +%T) laeuft wieder, $((SECONDS - seit)) s danach"; else weg=$((weg + 1)); fi
+      [ $((SECONDS - seit)) -gt 60 ] && break; fi; sleep 1; done
+  [ -n "$seit" ] || { echo "FEHLER: Update kam nicht"; tail -8 "$D/diktat.log"; cat /tmp/netz.log | tail -5; exit 1; }
+  zeig "eine Minute nach dem Update"; echo "   weg: $weg s"; launchctl print "$L" | grep -E "state =|runs|last exit|needs|LWCR" | head -8; ls -t ~/Library/Logs/DiagnosticReports | grep -i diktat | head -3
+  P=$(pgrep -x Diktat); [ "$(echo $P | wc -w | tr -d ' ')" = 1 ] && [ $weg -lt 15 ] && echo "ok: nach dem Update wieder da" || { echo "FEHLER: nach dem Update nicht da ($P, $weg s weg)"; schlecht=1; }
+  [ -n "$P" ] && [ "$P" = "$(launchctl print "$L" | awk '/^\tpid = /{print $3}')" ] && echo "ok: laeuft als Dienst" || { echo "FEHLER: laeuft nicht als Dienst"; schlecht=1; }
+  pkill -9 -x Diktat; sleep 14; pgrep -x Diktat >/dev/null && echo "ok: nach einem Absturz wieder da" || { echo "FEHLER: nach einem Absturz weg"; schlecht=1; }
+  offen "Nach dem Update" 2; auf nach-dem-Update; tail -14 "$D/diktat.log"; exit $schlecht
+fi
 auf 0-vorher
 if [ "$1" = tempo ]; then    # Wie schnell geht die Notch auf, vor und nach einem Screenshot, und was tut die App dabei?
   mess() { weg; echo "$1: $(/tmp/fenster dauer $((B / 2))) ms"; }

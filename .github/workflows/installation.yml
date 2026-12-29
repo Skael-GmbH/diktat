@@ -2,7 +2,7 @@
 name: Installation
 on:
   workflow_dispatch:
-    inputs: { version: { description: "Kopieren und Screenshots mit diesem Release, etwa v13. Leer: das neueste", default: "" }, nur: { description: "nur kopieren, oeffnen, notch, neu, meldung, zweit, dienst, einrichten, schuss oder einfrieren", default: "" } }
+    inputs: { version: { description: "Kopieren und Screenshots mit diesem Release, etwa v13. Leer: das neueste", default: "" }, nur: { description: "nur kopieren, oeffnen, notch, neu, meldung, zweit, dienst, einrichten, schuss, update oder einfrieren", default: "" }, nach: { description: "nur update: von version auf diese, etwa v38", default: "" } }
   release: { types: [released] }    # nicht bei Vorabversionen
 permissions: { contents: read }
 jobs:
@@ -30,14 +30,18 @@ jobs:
         with: { name: "installation-${{ matrix.mac }}", path: schirm.png }
   kopieren:
     if: ${{ inputs.nur != 'einfrieren' }}
-    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: "${{ fromJSON(contains('oeffnen notch meldung neu zweit dienst einrichten versuch schuss tempo', inputs.nur || '-') && format('[\"{0}\"]', inputs.nur) || '[\"kopieren\",\"programme\",\"oeffnen\",\"notch\",\"neu\",\"meldung\",\"zweit\",\"dienst\",\"einrichten\",\"schuss\"]') }}" } }
+    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: "${{ fromJSON(contains('oeffnen notch meldung neu zweit dienst einrichten versuch schuss tempo update', inputs.nur || '-') && format('[\"{0}\"]', inputs.nur) || '[\"kopieren\",\"programme\",\"oeffnen\",\"notch\",\"neu\",\"meldung\",\"zweit\",\"dienst\",\"einrichten\",\"schuss\"]') }}" } }
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 5
+    timeout-minutes: ${{ matrix.was == 'update' && 10 || 5 }}
     steps:
       - uses: actions/checkout@v5
       - run: gh release download $VERSION -p Diktat.zip && ditto -x -k Diktat.zip /Applications
         env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ inputs.version }}" }
+      - if: ${{ inputs.nach }}
+        run: gh release download $NACH -p Diktat.zip -D /tmp/nach
+        env: { GH_TOKEN: "${{ github.token }}", NACH: "${{ inputs.nach }}" }
       - run: bash bilder/${{ matrix.was }}.sh
+        env: { NACH: "${{ inputs.nach }}" }
       - if: always()
         uses: actions/upload-artifact@v5
         with: { name: "${{ matrix.was }}-${{ matrix.mac }}", path: /tmp/bilder }
