@@ -1,14 +1,16 @@
 #!/bin/bash
 # Geht die Notch nach jeder Art Screenshot noch mit der Maus auf, ohne Fn? Und wie sieht ein Verlauf mit Bildern bei fester Bildlaufleiste aus?
-# Danach die Gegenprobe: Wann meldet der Finder „nicht mehr geöffnet“? Nur fuer frische Test-Macs: aendert Freigaben.
+# Nur fuer frische Test-Macs: aendert Freigaben.
 O=/tmp/bilder; mkdir -p $O; H="$(cd "$(dirname "$0")" && pwd)"; D=~/Library/Application\ Support/Diktat; T="/Library/Application Support/com.apple.TCC/TCC.db"; schlecht=0
 t() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 sw_vers -productVersion; t 90 swiftc -O "$H/fenster.swift" -o /tmp/fenster 2>&1 | grep error; [ -x /tmp/fenster ] || { echo "FEHLER: Hilfsprogramm fehlt"; exit 1; }
 darf() { sudo sqlite3 "$1" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$2','de.skael.diktat',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; }
-mkdir -p "$D/Zwischenablage"; echo "dk_$(printf 'P%.0s' $(seq 43))" > "$D/openrouter.key"; defaults write -g AppleShowScrollBars Always
-for s in kTCCServiceAccessibility; do darf "$T" $s; done; for s in kTCCServiceMicrophone kTCCServiceSystemPolicyDesktopFolder; do darf "$HOME$T" $s; done; sudo killall tccd; killall tccd; sleep 1
-defaults write de.skael.diktat eingerichtet -bool true; defaults write de.skael.diktat kopiertesErklaert -bool true
-J=$(date -u +%Y-%m-%dT%H:%M); echo "Probe Text aus der Zwischenablage" | pbcopy
+mkdir -p "$D/Zwischenablage"; echo "dk_$(printf 'P%.0s' $(seq 43))" > "$D/openrouter.key"
+darf "$T" kTCCServiceAccessibility; darf "$HOME$T" kTCCServiceMicrophone; sudo killall tccd; killall tccd; sleep 1
+defaults write de.skael.diktat eingerichtet -bool true
+defaults write -g AppleShowScrollBars Always
+[ "$1" = neu ] || { darf "$HOME$T" kTCCServiceSystemPolicyDesktopFolder; sudo killall tccd; killall tccd; sleep 1; defaults write de.skael.diktat kopiertesErklaert -bool true; }
+echo "Probe Text aus der Zwischenablage" | pbcopy
 t 20 open -g /Applications/Diktat.app; sleep 5; tail -3 "$D/diktat.log"
 B=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.screens.js[0].frame.size.width')
 hoehe() { /tmp/fenster liste | grep Diktat | awk -F'|' '{split($3, a, " "); if (a[1] > 20) print a[5]}' | sort -n | tail -1; }
@@ -20,6 +22,13 @@ auf() { weg; zu=$(hoehe); hin; offen=$(hoehe); bild "$1"
   if [ "${offen:-0}" -gt $((${zu:-0} + 60)) ]; then weg; echo "ok: $1 ($zu -> $offen -> $(hoehe))"; else schlecht=1; echo "FEHLER: $1, bleibt zu (${zu:-weg} -> ${offen:-weg})"
     weg; /tmp/fenster fn .1; sleep 2; hin; echo "   nach Fn: $(hoehe)"; bild "$1-nach-fn"; weg; fi; }
 auf 0-vorher
+if [ "$1" = neu ]; then    # frisch eingerichtet: macOS fragt beim ersten Screenshot, ob Diktat auf den Schreibtisch darf
+  frage() { t 10 /tmp/fenster ax UserNotificationCenter "Diktat|Allow|Erlauben" $1 | head -4; }
+  taste 'keystroke "c" using command down'; echo "Erste Kopie" | pbcopy; sleep 2; auf 1-erste-Kopie
+  taste 'key code 20 using {command down, shift down}'; sleep 5; echo "Frage:"; frage; auf 2-Frage-offen; sleep 32; auf 3-Frage-seit-40-Sekunden-offen
+  t 10 /tmp/fenster ax UserNotificationCenter '^(Allow|Erlauben|OK)$' druecken; sleep 3; auf 4-erlaubt; bild ende
+  grep -c '"kind":"image"' "$D/Zwischenablage/verlauf.jsonl" | sed 's/^/Bilder im Verlauf: /'; tail -12 "$D/diktat.log"; exit $schlecht
+fi
 taste 'key code 20 using {command down, shift down}'; sleep 3; auf 1-ganzer-Schirm
 taste 'key code 20 using {command down, shift down, control down}'; sleep 3; auf 2-ganzer-Schirm-kopiert
 taste 'key code 21 using {command down, shift down}'; sleep 1.5; /tmp/fenster zieh 200 300 600 550; sleep 3; auf 3-Ausschnitt
