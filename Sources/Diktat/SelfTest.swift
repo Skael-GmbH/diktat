@@ -16,7 +16,7 @@ enum SelfTest {
             }
             Autostart.returnAfterUpdate(); print("ok"); exit(0)
         case "--probe": probe(args)
-        // Nacheinander in die vorderste App, „#36“ drueckt dazwischen Enter: bilder/leerzeichen.sh prueft, was dort steht.
+        // Nacheinander in die vorderste App, „#36“ drueckt dazwischen Enter, „kalt“ vorweg weckt sie nicht: bilder/leerzeichen.sh prueft, was dort steht.
         case "--einfuegen": MainActor.assumeIsolated { deliver(Array(args.dropFirst())) }
         case "--notch": MainActor.assumeIsolated { _ = NSApplication.shared; let wrong = NotchController.hoverTest(); print(wrong.isEmpty ? "ok: Notch und Maus" : "FEHLER: Notch und Maus: \(wrong)"); exit(wrong.isEmpty ? 0 : 1) }; exit(0)
         case "--fern" where args.count == 3: FileHandle.standardOutput.write(ClipStore.readRemote(args[1], Int(args[2]) ?? -1)); exit(0)
@@ -32,7 +32,8 @@ enum SelfTest {
 
     @MainActor private static func deliver(_ parts: [String]) -> Never {
         Task {
-            for part in parts {
+            if parts.first != "kalt" { Paster.prepare(); try? await Task.sleep(for: .seconds(2)) }    // wie beim Aufnahmestart
+            for part in parts where part != "kalt" {
                 if part.hasPrefix("#"), let code = CGKeyCode(part.dropFirst()) {
                     for down in [true, false] { CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap) }
                 } else { print(await Paster.deliver(part, begun: Paster.touched())) }

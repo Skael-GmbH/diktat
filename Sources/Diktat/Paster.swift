@@ -29,8 +29,9 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
     static func deliver(_ text: String, begun: UInt32) async -> Delivery {
         let front = NSWorkspace.shared.frontmostApplication, pid = front?.processIdentifier ?? 0
         var field = FieldState()
-        let result = await paste(text, into: front, follows: last.map { $0.pid == pid && begun <= $0.touched } ?? false, &field)
-        last = result == .pasted ? (pid, touched()) : nil
+        let follows = last.map { $0.pid == pid && begun <= $0.touched } ?? false
+        last = nil
+        let result = await paste(text, into: front, follows: follows, &field)
         Log.write("Einfuegen: \(front?.bundleIdentifier ?? "?"), \(field.role ?? "kein Element"), \(result)")
         return result
     }
@@ -61,13 +62,18 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
         if let stop { return .clipboard(stop) }
         guard pressPaste() else { return .clipboard("Einfügen ließ sich nicht auslösen") }
 
-        guard let field, before.readable else { return verdict(.unsure, before) }
+        // Auch wenn die App nicht verraet, ob er ankam (Chrome, solange sein AX-Baum fehlt): dann eher ein Leerzeichen zu viel als zwei Saetze, die kleben.
+        let pid = front?.processIdentifier ?? 0
+        guard let field, before.readable else { last = (pid, touched()); return verdict(.unsure, before) }
         let start = Date()
         while true {
             try? await Task.sleep(nanoseconds: 50_000_000)
             let after = await onAX { state(field) }, look = judge(text, before, after), waited = Date().timeIntervalSince(start)
             // Terminals verraten nie, was ankam: da nicht laenger warten. Ein unveraendertes Feld bekommt eine ganze Sekunde.
-            if look == .arrived || waited > (look == .unsure ? 0.35 : 1) { return verdict(look, before) }
+            if look == .arrived || waited > (look == .unsure ? 0.35 : 1) {
+                if look != .unchanged { last = (pid, touched()) }
+                return verdict(look, before)
+            }
         }
     }
 

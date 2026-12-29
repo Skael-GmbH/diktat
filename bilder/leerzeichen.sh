@@ -11,11 +11,11 @@ sicht() { t 10 osascript -e "tell application \"System Events\" to tell process 
 : > /tmp/leer.txt; t 30 open -a TextEdit /tmp/leer.txt; sleep 4; fuege "${folge[@]}"
 soll TextEdit "$(sicht TextEdit 'value of text area 1 of scroll area 1 of window 1')" "$SATZ"; pkill -9 -x TextEdit
 xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"    # sonst fragt macOS vor dem ersten Start
-for art in textarea editor; do
-  [ $art = textarea ] && feld='<textarea id=f style="width:90%;height:200px"></textarea>' lies='f.value' || { feld='<div id=f contenteditable style="min-height:200px;border:1px solid"></div>' lies='f.innerText'; }
+for art in kalt textarea editor; do    # kalt: Chrome verraet noch nichts ueber seine Felder
+  [ $art != editor ] && feld='<textarea id=f style="width:90%;height:200px"></textarea>' lies='f.value' || { feld='<div id=f contenteditable style="min-height:200px;border:1px solid"></div>' lies='f.innerText'; }
   printf '<meta charset=utf-8><title>leer</title>%s<script>const f=document.getElementById("f");f.focus();f.oninput=()=>document.title=%s.replace(/\\n+/g,"|").replace(/\\u00a0/g,"~")</script>' "$feld" "$lies" > /tmp/$art.html
-  pkill -9 -x "Google Chrome"; sleep 1; t 30 open -a "Google Chrome" --args --no-first-run --no-default-browser-check --hide-crash-restore-bubble file:///tmp/$art.html; sleep 6; fuege "${folge[@]}"
-  soll "Chrome-$art" "$(sicht "Google Chrome" 'name of window 1' | tr '~' ' ' | sed 's/ - Google Chrome.*//')" "${SATZ/$'\n'/|}"; done
+  pkill -9 -x "Google Chrome"; sleep 1; t 30 open -a "Google Chrome" --args --no-first-run --no-default-browser-check --hide-crash-restore-bubble file:///tmp/$art.html; sleep 6; [ $art = kalt ] && fuege kalt "Erster Satz." "Zweiter Satz." "#36" "Umbruch." "Weiter." || fuege "${folge[@]}"
+  [ $art = kalt ] && wie="Erster Satz. Zweiter Satz.|Umbruch. Weiter." || wie="${SATZ/$'\n'/|}"; soll "Chrome-$art" "$(sicht "Google Chrome" 'name of window 1' | tr '~' ' ' | sed 's/ - Google Chrome.*//')" "$wie"; done
 rm -f /tmp/x; pkill -9 -x "Google Chrome"; echo 'cat > /tmp/x' > /tmp/x.command; chmod +x /tmp/x.command; t 30 open -a Terminal /tmp/x.command; sleep 5; fuege "Erster Satz." "Zweiter Satz." "#36" "Neue Zeile." "Und weiter." "#36"
 soll Terminal "$(cat /tmp/x)" $'Erster Satz. Zweiter Satz.\nNeue Zeile. Und weiter.'
 exit $schlecht

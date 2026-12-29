@@ -102,10 +102,10 @@ if [ "$1" = zweit ] || [ "$1" = schuss ]; then
   clang -fno-objc-arc -w -framework Cocoa "$H/zweit.m" -o /tmp/zweit || exit 1
   # Wo wartet die Notch? Die Mitte ihres kleinen Fensters, sonst sucht der Test auf dem falschen Bildschirm.
   hin() { p=$(/tmp/fenster liste | grep Diktat | awk -F'|' '{split($3, a, " "); if (a[1] > 20 && a[5] < 200) print int(a[2] + a[4] / 2), a[3]}' | head -1); /tmp/fenster maus ${p:-$((B / 2)) 0}; sleep 1.2; }
-  weg() { /tmp/fenster maus 300 500; sleep 1.2; }
+  weg() { /tmp/fenster maus 100 700; sleep 1.2; }    # auch auf dem kleinen Bildschirm neben der offenen Notch
   if [ "$1" = schuss ]; then    # viele Screenshots mit zwei Bildschirmen; die Maus ist mal woanders, mal in der offenen Notch, mal gerade unterwegs
     t 30 /Applications/Diktat.app/Contents/MacOS/Diktat --notch || schlecht=1
-    /tmp/zweit 1920 1080 170 rechts > /tmp/z.txt & sleep 5; cat /tmp/z.txt; auf angesteckt
+    /tmp/zweit 1920 1080 240 rechts > /tmp/z.txt & sleep 5; cat /tmp/z.txt; auf angesteckt
     for i in $(seq 12); do case $((i % 3)) in
       0) weg; taste 'key code 20 using {command down, shift down}';;
       1) hin; taste 'key code 20 using {command down, shift down}';;
