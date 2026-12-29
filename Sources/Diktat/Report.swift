@@ -29,12 +29,12 @@ import DiktatCore
         guard let cut = text.firstIndex(of: "\n"), let d = (try? JSONSerialization.jsonObject(with: Data(text[cut...].utf8))) as? [String: Any] else { return nil }
         let images = d["usedImages"] as? [[String: Any]] ?? [], threads = d["threads"] as? [[String: Any]] ?? [], i = d["faultingThread"] as? Int ?? 0
         let frames = threads.indices.contains(i) ? threads[i]["frames"] as? [[String: Any]] ?? [] : []
-        let what = d["exception"] as? [String: Any] ?? [:]
+        let what = d["exception"] as? [String: Any] ?? [:], end = d["termination"] as? [String: Any] ?? [:], bundle = d["bundleInfo"] as? [String: Any] ?? [:]
         let lines = frames.prefix(15).map { f -> String in
             let n = f["imageIndex"] as? Int ?? -1, image = images.indices.contains(n) ? images[n]["name"] as? String : nil
             return "  \(image ?? "?") \(f["symbol"] as? String ?? "+\(f["imageOffset"] as? Int ?? 0)")"
         }
-        return (["\(d["captureTime"] ?? "?") \(what["type"] ?? "?") \(what["signal"] ?? "")"] + lines).joined(separator: "\n")
+        return (["\(d["captureTime"] ?? "?") \(what["type"] ?? "?") \(what["signal"] ?? "")", "  Version \(bundle["CFBundleVersion"] ?? "?"), gestartet \(d["procLaunch"] ?? "?") von \(d["parentProc"] ?? "?"), \(end["namespace"] ?? "?"): \(end["indicator"] ?? "?")"] + lines).joined(separator: "\n")
     }
 
     static func lastCrash() -> String? {

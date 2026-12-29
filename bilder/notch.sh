@@ -50,7 +50,7 @@ if [ "$1" = update ]; then    # Kommt Diktat nach einem Update von selbst wieder
   sudo security authorizationdb write com.apple.trust-settings.admin allow 2>/dev/null; t 20 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /tmp/c.pem || { echo "FEHLER: Zertifikat"; exit 1; }
   printf 'import http.server,ssl,os\nos.chdir("/tmp/netz")\ns=http.server.ThreadingHTTPServer(("127.0.0.1",443),http.server.SimpleHTTPRequestHandler)\nc=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.load_cert_chain("/tmp/c.pem","/tmp/k.pem")\ns.socket=c.wrap_socket(s.socket,server_side=True)\ns.serve_forever()\n' > /tmp/netz.py
   sudo python3 /tmp/netz.py > /tmp/netz.log 2>&1 & sleep 2; echo "127.0.0.1 github.com" | sudo tee -a /etc/hosts >/dev/null; sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder; echo "   Server sagt: $(t 10 curl -fsS https://github.com/Skael-GmbH/diktat/releases/latest/download/version.txt)"
-  [ -n "$OHNE_DIENST" ] || sleep 6; zeig "vorher"; steht() { /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' /Applications/Diktat.app/Contents/Info.plist; }; echo "   Version $(steht) -> $N"
+  [ -n "$OHNE_DIENST" ] || sleep 6; csrutil status | sed "s/^/   /"; zeig "vorher"; steht() { /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' /Applications/Diktat.app/Contents/Info.plist; }; echo "   Version $(steht) -> $N"
   weg=0; da=0; ende=$((SECONDS + 330)); while [ $SECONDS -lt $ende ]; do
     if [ "$(steht)" = "$N" ]; then [ -n "$seit" ] || { seit=$SECONDS; echo "   $(date +%T) neue Version liegt da"; }
       if pgrep -x Diktat >/dev/null; then da=$((da + 1)); [ $da = 1 ] && echo "   $(date +%T) laeuft wieder, $((SECONDS - seit)) s danach"; else weg=$((weg + 1)); fi

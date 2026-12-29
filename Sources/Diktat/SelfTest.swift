@@ -191,7 +191,7 @@ enum SelfTest {
             check((try? String(contentsOf: file, encoding: .utf8)) == (mark == code ? code : good) && getxattr(app, "de.skael.einladung", nil, 0, 0, 0) < 0, "Einladung aus dem Download: \(mark.prefix(6))") }
         let clean = Report.scrub("\(NSHomeDirectory())/x Bearer \(good) dk_\(String(repeating: "a", count: 43)) fertig")
         check(!clean.contains(good) && !clean.contains("aaaa") && !clean.contains(NSHomeDirectory()) && clean.hasSuffix("fertig"), "Bericht ohne Schlüssel und Namen: \(clean)")
-        check(Report.crash("{}\n{\"faultingThread\":0,\"exception\":{\"type\":\"EXC_BREAKPOINT\"},\"usedImages\":[{\"name\":\"Diktat\"}],\"threads\":[{\"frames\":[{\"imageIndex\":0,\"symbol\":\"finish\"},{\"imageIndex\":7,\"imageOffset\":5}]}]}")?.contains("Diktat finish\n  ? +5") == true, "Absturz lesbar")
+        check(Report.crash("{}\n{\"termination\":{\"namespace\":\"CODESIGNING\",\"indicator\":\"Launch Constraint Violation\"},\"faultingThread\":0,\"exception\":{\"type\":\"EXC_BREAKPOINT\"},\"usedImages\":[{\"name\":\"Diktat\"}],\"threads\":[{\"frames\":[{\"imageIndex\":0,\"symbol\":\"finish\"},{\"imageIndex\":7,\"imageOffset\":5}]}]}")?.contains("CODESIGNING: Launch Constraint Violation\n  Diktat finish\n  ? +5") == true, "Absturz lesbar")
         check(!ClipStore.isSecret("sk-learn ist gut") && !ClipStore.isSecret("Schick mir ghp_0123456789abcdef0123 bitte"), "normaler Text ist kein Schluessel")
         let board = NSPasteboard(name: .init("diktat-test-\(getpid())")); defer { board.releaseGlobally() }
         let store = ClipStore(dir), long = String(repeating: "lang ", count: 2000)
