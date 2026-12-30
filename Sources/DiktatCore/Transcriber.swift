@@ -121,6 +121,7 @@ public final class Transcriber: @unchecked Sendable {
             return Transcript(text: Words.current.apply(Answer.fluent(best.text)), engine: best.engine)
         }
         var answers: [Engine: Answer] = [:], errors: [Engine: TranscriberError] = [:]
+        let silent = OSAllocatedUnfairLock(initialState: false)    // die Cloud hat schon einmal nichts gehoert, die Nachfrage laeuft noch
 
         try await withThrowingTaskGroup(of: Event.self) { group in
             defer { group.cancelAll() }
@@ -148,6 +149,7 @@ public final class Transcriber: @unchecked Sendable {
                 ask(.cloud, after: pause) {
                     let text = try await self.cloud(audio, limit: min(left, 15 + seconds))
                     guard !text.contains(where: \.isLetter), !nobody else { return text }
+                    silent.withLock { $0 = true }
                     // Die Namensliste macht das Modell bei kurzem, schlechtem Ton zu streng: einmal ohne nachfragen. Aus Laerm wird auch so kein Text.
                     return (try? await self.cloud(audio, limit: min(left, 15 + seconds), named: false)) ?? text
                 }
@@ -209,6 +211,8 @@ public final class Transcriber: @unchecked Sendable {
         }
 
         try Task.checkCancellation()
+        // Kam die Nachfrage zu spaet, zaehlt die erste Antwort. Sonst bliebe ein "Hallo?" stehen, das der Mac aus einem Klicken gemacht hat.
+        if answers[.cloud] == nil, silent.withLock({ $0 }) { Log.write("OpenRouter: Nachfrage zu spät, die erste Antwort zählt"); answers[.cloud] = Answer("", engine: .cloud, voiced: voiced, flat: flat, heard: Self.hearsVoice(pcm)) }
         guard let best = Answer.best(cloud: answers[.cloud], local: answers[.ear] ?? answers[.local]) else {
             let why = [Engine.cloud, .ear, .local].compactMap { e in errors[e].map { "\(e == .local ? "Lokal" : e.rawValue): \($0.reason)" } }
             throw TranscriberError(reason: why.joined(separator: ". "))

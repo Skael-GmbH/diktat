@@ -2,13 +2,15 @@
 # „Fn antippen statt halten“ mit der echten App: Laeuft die Aufnahme nach dem Tippen weiter, und endet sie genau dann, wenn sie soll? Nur fuer frische Test-Macs.
 H="$(cd "$(dirname "$0")" && pwd)"; D=~/Library/Application\ Support/Diktat; T="/Library/Application Support/com.apple.TCC/TCC.db"; schlecht=0; mkdir -p /tmp/bilder "$D"
 sw_vers -productVersion; swiftc -O "$H/fenster.swift" -o /tmp/fenster 2>&1 | grep error; echo "dk_$(printf 'P%.0s' $(seq 43))" > "$D/openrouter.key"
-for r in "$T|Accessibility" "$HOME$T|Microphone"; do IFS='|' read -r db was <<< "$r"    # beides mit sudo: macOS 27 nimmt es sonst nicht
+for r in "$T|Accessibility" "$HOME$T|Microphone"; do IFS='|' read -r db was <<< "$r"
   sudo sqlite3 "$db" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('kTCCService$was','de.skael.diktat',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; done; sudo killall tccd; killall tccd; sleep 1
 starte() { launchctl bootout gui/$(id -u)/de.skael.diktat 2>/dev/null; pkill -x Diktat; sleep 1; defaults write de.skael.diktat fnAntippen -bool $1; perl -e 'alarm 20; exec @ARGV' open -g /Applications/Diktat.app; sleep 5; }
 fn() { /tmp/fenster fn "$@"; }
 laeuft() { grep -l '"recording"' "$D"/Aufnahmen/*/meta.json 2>/dev/null | wc -l | tr -d ' '; }
 soll() { sleep "$3"; ist=$(laeuft); [ "$ist" = "$2" ] && echo "ok: $1" || { schlecht=1; echo "FEHLER: $1 (laufende Aufnahmen: $ist, soll $2)"; }; }
 starte true
+if /tmp/fenster liste | grep -q "Diktat einrichten"; then    # macOS 27 nimmt die Mikrofon-Freigabe nur per Klick
+  /tmp/fenster ax de.skael.diktat "Mikrofon erlauben" druecken; sleep 2.5; for p in UserNotificationCenter universalAccessAuthWarn CoreServicesUIAgent; do perl -e 'alarm 10; exec @ARGV' /tmp/fenster ax $p '^(Allow|Erlauben|OK)$' druecken; done; sleep 2; starte true; fi
 fn .1; soll "ein Tap, laeuft weiter" 1 3; screencapture -x /tmp/bilder/laeuft.png; fn .1; soll "zweiter Tap beendet" 0 1.5
 fn .5; soll "langsamer Tap, laeuft weiter" 1 2; osascript -e 'tell application "System Events" to key code 36'; soll "Enter beendet" 0 1.5
 fn .1; soll "nach Enter startet der naechste Tap" 1 2; fn .1; sleep .1; fn .1; soll "doppelt beendet startet nicht neu" 0 1.5
