@@ -30,9 +30,9 @@ jobs:
         with: { name: "installation-${{ matrix.mac }}", path: schirm.png }
   kopieren:
     if: ${{ inputs.nur != 'einfrieren' }}
-    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: "${{ fromJSON(contains('apple felder oeffnen notch meldung neu zweit dienst einrichten versuch schuss tempo update leerzeichen rand', inputs.nur || '-') && format('[\"{0}\"]', inputs.nur) || '[\"kopieren\",\"programme\",\"oeffnen\",\"notch\",\"neu\",\"meldung\",\"zweit\",\"dienst\",\"einrichten\",\"schuss\",\"leerzeichen\"]') }}" } }
+    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: "${{ fromJSON(contains('parakeet apple felder oeffnen notch meldung neu zweit dienst einrichten versuch schuss tempo update leerzeichen rand', inputs.nur || '-') && format('[\"{0}\"]', inputs.nur) || '[\"kopieren\",\"programme\",\"oeffnen\",\"notch\",\"neu\",\"meldung\",\"zweit\",\"dienst\",\"einrichten\",\"schuss\",\"leerzeichen\"]') }}" } }
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: ${{ contains('update rand felder', matrix.was) && 10 || 5 }}
+    timeout-minutes: ${{ contains('parakeet update rand felder', matrix.was) && 10 || 5 }}
     steps:
       - uses: actions/checkout@v5
       - run: gh release download $VERSION -p Diktat.zip && ditto -x -k Diktat.zip /Applications
