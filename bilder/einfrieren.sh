@@ -4,7 +4,7 @@ H="$(cd "$(dirname "$0")" && pwd)"; D=~/Library/Application\ Support/Diktat; T="
 t() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 sw_vers -productVersion; swiftc -O "$H/fenster.swift" -o /tmp/fenster 2>&1 | grep error
 erlaube() { sudo sqlite3 "$T" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('kTCCServiceAccessibility','de.skael.diktat',0,2,4,1,'UNUSED',0,strftime('%s','now'))"
-  sqlite3 "$HOME$T" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('kTCCServiceMicrophone','de.skael.diktat',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; sudo killall tccd; killall tccd; sleep 1; }
+  sudo sqlite3 "$HOME$T" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('kTCCServiceMicrophone','de.skael.diktat',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; sudo killall tccd; killall tccd; sleep 1; }
 starte() { pkill -x Diktat; sleep 1; t 20 open -g /Applications/Diktat.app; sleep 5; /tmp/fenster taps | grep -c "Diktat schluckt an" | sed 's/^/Abgriffe von Diktat: /'; }
 # messe <Name> <Sekunden> <laengster Stau> [so viele duerfen fehlen]
 messe() { r=$(t 40 /tmp/fenster takt "$2"); echo "$1: $r"; echo "$r" | head -1 | awk '{exit !($4 + '"${4:-0}"' >= $2 && $(NF-4) < '"$3"')}' || { echo "FEHLER: $1"; schlecht=1; }; }
