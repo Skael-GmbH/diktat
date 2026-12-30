@@ -1,0 +1,20 @@
+#!/bin/bash
+# „Fn antippen statt halten“ mit der echten App: Laeuft die Aufnahme nach dem Tippen weiter, und endet sie genau dann, wenn sie soll? Nur fuer frische Test-Macs.
+H="$(cd "$(dirname "$0")" && pwd)"; D=~/Library/Application\ Support/Diktat; T="/Library/Application Support/com.apple.TCC/TCC.db"; schlecht=0; mkdir -p /tmp/bilder "$D"
+sw_vers -productVersion; swiftc -O "$H/fenster.swift" -o /tmp/fenster 2>&1 | grep error; echo "dk_$(printf 'P%.0s' $(seq 43))" > "$D/openrouter.key"
+for r in "sudo|$T|Accessibility" "|$HOME$T|Microphone"; do IFS='|' read -r s db was <<< "$r"
+  $s sqlite3 "$db" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('kTCCService$was','de.skael.diktat',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; done; sudo killall tccd; killall tccd; sleep 1
+starte() { launchctl bootout gui/$(id -u)/de.skael.diktat 2>/dev/null; pkill -x Diktat; sleep 1; defaults write de.skael.diktat fnAntippen -bool $1; perl -e 'alarm 20; exec @ARGV' open -g /Applications/Diktat.app; sleep 5; }
+fn() { /tmp/fenster fn "$@"; }
+laeuft() { grep -l '"recording"' "$D"/Aufnahmen/*/meta.json 2>/dev/null | wc -l | tr -d ' '; }
+soll() { sleep "$3"; ist=$(laeuft); [ "$ist" = "$2" ] && echo "ok: $1" || { schlecht=1; echo "FEHLER: $1 (laufende Aufnahmen: $ist, soll $2)"; }; }
+starte true
+fn .1; soll "ein Tap, laeuft weiter" 1 3; screencapture -x /tmp/bilder/laeuft.png; fn .1; soll "zweiter Tap beendet" 0 1.5
+fn .5; soll "langsamer Tap, laeuft weiter" 1 2; osascript -e 'tell application "System Events" to key code 36'; soll "Enter beendet" 0 1.5
+fn .1; soll "nach Enter startet der naechste Tap" 1 2; fn .1; sleep .1; fn .1; soll "doppelt beendet startet nicht neu" 0 1.5
+fn .1; sleep .1; fn .1; soll "Doppel-Tap laeuft weiter" 1 2; fn .1; soll "und endet mit einem Tap" 0 1.5
+(fn 3 & sleep 2; [ "$(laeuft)" = 1 ] && echo "ok: halten nimmt auf" || echo "FEHLER: halten nimmt nicht auf"; wait) | tee /tmp/halten; grep -q ^ok /tmp/halten || schlecht=1; soll "Loslassen beendet" 0 1.5
+fn .1 51; soll "Fn+Entf laesst nichts laufen" 0 1.5
+starte false; fn .1; soll "ausgeschaltet: ein Tap sperrt nicht" 0 1.5; fn .1; sleep .1; fn .1; soll "ausgeschaltet: Doppel-Tap sperrt" 1 2; fn .1; soll "ausgeschaltet: ein Tap beendet" 0 1.5
+pgrep -x Diktat >/dev/null || { echo "FEHLER: Diktat ist weg"; schlecht=1; }
+tail -25 "$D/diktat.log"; exit $schlecht

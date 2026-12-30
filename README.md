@@ -4,6 +4,7 @@ Diktieren auf dem Mac: **Fn halten, sprechen, loslassen.** Der Text steht im Fel
 
 - Fn halten: sprechen, solange du drückst
 - Fn zweimal: freihändig, Fn oder Enter beendet
+- Lieber antippen? Unter „…“ gibt es „Fn antippen statt halten“: einmal tippen startet, noch einmal beendet
 - Transkribiert schon während du sprichst, der Text ist meist nach etwa einer Sekunde da
 - Fällt das Netz aus, übernimmt ein lokales Modell (optional, 1,1 GB)
 - Jede Aufnahme bleibt auf dem Mac gespeichert, bis du sie löschst

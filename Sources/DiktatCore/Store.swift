@@ -27,6 +27,8 @@ public struct Recording: Codable, Identifiable {
     public var text: String {
         segments.sorted { $0.start < $1.start }.compactMap(\.text).filter { !$0.isEmpty }.joined(separator: " ")
     }
+    /// So lange hat zuletzt niemand gesprochen. Ein Abschnitt ohne Antwort zaehlt nicht als still.
+    public var quiet: Double { segments.reversed().prefix { $0.text?.isEmpty == true }.reduce(0) { $0 + $1.end - $1.start } }
     public var usedLocal: Bool { segments.contains { $0.engine == "lokal" } }
 }
 

@@ -81,10 +81,11 @@ enum SelfTest {
     private static func check(_ ok: Bool, _ what: String) { if !ok { print("FEHLER: \(what)"); exit(1) } }
 
     /// Ablauf als Liste: "d" druecken, "u" loslassen, je mit Zeitpunkt. Liefert alle Aktionen; tick wie in der App nach jedem Loslassen.
-    private static func play(_ steps: [(String, Double)]) -> [FnGesture.Action] {
+    private static func play(single: Bool = false, _ steps: [(String, Double)]) -> [FnGesture.Action] {
         var g = FnGesture(), out: [FnGesture.Action] = []
+        g.single = single
         for (i, step) in steps.enumerated() {
-            if let a = step.0 == "d" ? g.down(step.1) : step.0 == "e" ? g.enter() : g.up(step.1) { out.append(a) }
+            if step.0 == "k" { g.typed() } else if let a = step.0 == "d" ? g.down(step.1) : step.0 == "e" ? g.enter() : g.up(step.1) { out.append(a) }
             let next = i + 1 < steps.count ? steps[i + 1].1 : .infinity
             if step.0 == "u", step.1 + FnGesture.gap < next, let a = g.tick(step.1 + FnGesture.gap) { out.append(a) }
         }
@@ -165,6 +166,18 @@ enum SelfTest {
         check(play([("d", 0), ("u", 0.1)]) == [.start, .stop], "einzelner Tap")
         check(play([("d", 0), ("u", 0.1), ("d", 0.25), ("u", 0.35), ("e", 300)]) == [.start, .lock, .stop], "Enter beendet den Lock")
         check(play([("e", 0), ("d", 1), ("e", 2), ("u", 3), ("e", 5)]) == [.start, .stop], "Enter ohne Lock geht an die App")
+        check(play([("d", 0), ("k", 0.1), ("u", 0.2), ("d", 0.3), ("k", 0.35), ("u", 0.4)]) == [.start, .stop], "Fn+Entf zweimal sperrt nicht")
+        // Fn antippen statt halten
+        check(play(single: true, [("d", 0), ("u", 0.1), ("d", 60), ("u", 60.1)]) == [.start, .lock, .stop], "ein Tap startet, einer beendet")
+        check(play(single: true, [("d", 0), ("u", 0.5), ("d", 60), ("u", 63), ("d", 70), ("u", 70.1)]) == [.start, .lock, .stop, .start, .lock], "langsame Taps, danach die naechste Aufnahme")
+        check(play(single: true, [("d", 0), ("u", 0.1), ("d", 0.25), ("u", 0.35), ("d", 60), ("u", 60.1)]) == [.start, .lock, .unlock, .lock, .stop], "Doppel-Tap aus Gewohnheit laeuft weiter")
+        check(play(single: true, [("d", 0), ("u", 0.1), ("d", 60), ("u", 60.1), ("d", 60.2), ("u", 60.3)]) == [.start, .lock, .stop], "doppelt beendet startet nicht neu")
+        check(play(single: true, [("d", 0), ("u", 60)]) == [.start, .stop], "halten geht weiterhin")
+        check(play(single: true, [("d", 0), ("u", 0.1), ("e", 60), ("d", 61), ("u", 61.1)]) == [.start, .lock, .stop, .start, .lock], "Enter beendet auch hier")
+        check(play(single: true, [("d", 0), ("k", 0.05), ("u", 0.1)]) == [.start, .stop], "Fn+Entf laesst nichts laufen")
+        var rec = Recording(id: "x", startedAt: Date())
+        rec.segments = [("Hallo", 0), ("", 15), ("", 40)].map { Segment(start: $0.1, end: $0.1 + 20, voiced: 0, text: $0.0) }; let still = rec.quiet
+        rec.segments.append(Segment(start: 60, end: 75, voiced: 0)); check(still == 40 && rec.quiet == 0, "Stille am Ende: \(still), \(rec.quiet)")
     }
 
     private static func segments() {

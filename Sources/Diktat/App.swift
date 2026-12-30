@@ -43,7 +43,7 @@ final class App: NSObject, NSApplicationDelegate {
             more: { [weak self] in self?.more() },
             close: { [weak self] in self?.notch.close() }))
         clips.onTrouble = { [weak self] in Log.write("Zwischenablage-Verlauf: \($0)"); Health.count(.merkfehler); self?.refresh(deep: false) }
-        fn.watchMain()
+        fn.watchMain(); fn.single = tapsFn
         clips.onAdd = { [weak self] kind in self?.remembered(kind) }
         if !clips.items.isEmpty { UserDefaults.standard.set(true, forKey: "kopiertesErklaert") }    // kennt es schon
         if remembersCopies { clips.watch() }
@@ -130,7 +130,7 @@ final class App: NSObject, NSApplicationDelegate {
     /// Doppelklick auf die laufende App: weiter einrichten, sonst gibt es nichts zu zeigen ausser der Notch.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         notch.settleAgain()
-        if Setup.done { notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat läuft", detail: "Halt Fn und sprich. Alles Weitere liegt hier oben in der Notch.")) } else { setup.show() }
+        if Setup.done { notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat läuft", detail: "\(tapsFn ? "Tipp Fn an" : "Halt Fn") und sprich. Alles Weitere liegt hier oben in der Notch.")) } else { setup.show() }
         return false
     }
 
@@ -159,7 +159,7 @@ final class App: NSObject, NSApplicationDelegate {
                 axWait?.invalidate(); axWait = nil; fnMisses = 0
                 Log.write("Freigabe da, Fn-Taste verbunden")
                 guard !setup.isOpen else { return }
-                return notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat ist bereit", detail: "Halt Fn und sprich."))
+                return notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat ist bereit", detail: "\(tapsFn ? "Tipp Fn an" : "Halt Fn") und sprich."))
             }
             fnMisses += 1
             if fnMisses == 1 { Log.write("Fn-Taste laesst sich trotz Freigabe nicht anbinden") }
@@ -177,6 +177,7 @@ final class App: NSObject, NSApplicationDelegate {
         switch action {
         case .start: start()
         case .stop: stop()
+        case .lock where live == nil: fn.forget()    // der Start ging schief
         case .lock: live?.locked = true; live?.free = true; showActivity()
         case .unlock: live?.locked = false; showActivity()
         }
@@ -193,7 +194,7 @@ final class App: NSObject, NSApplicationDelegate {
         thefts += 1; Health.count(.fnGestohlen)
         let who = Rivals.swallowing()
         Log.write("Fn kam nicht an, zurueckgeholt (\(thefts)). Tasten faengt auch ab: \(who.compactMap(\.bundleIdentifier).joined(separator: ", "))")
-        if thefts == 1 { return notch.notify(.init(tone: .good, symbol: "keyboard", title: "Fn zurückgeholt", detail: "Eine andere App hatte die Taste abgefangen. Halt sie noch einmal.")) }
+        if thefts == 1 { return notch.notify(.init(tone: .good, symbol: "keyboard", title: "Fn zurückgeholt", detail: "Eine andere App hatte die Taste abgefangen. Drück sie noch einmal.")) }
         rival = (who.count == 1 ? who[0] : nil, true)
         apply(quiet: false)
     }
@@ -289,6 +290,7 @@ final class App: NSObject, NSApplicationDelegate {
                 rec.segments[i].text = result.text; rec.segments[i].engine = result.engine.rawValue
             }
             Health.count(result.engine == .cloud ? .cloud : .lokal)
+            endForgotten(id)
             if result.engine == .cloud, !result.text.isEmpty, hindrances.contains(.offline) { hindrances.removeAll { $0 == .offline }; apply(quiet: true) }
         } catch is CancellationError {
             return
@@ -301,6 +303,13 @@ final class App: NSObject, NSApplicationDelegate {
                                    detail: "Sprich ruhig weiter, das Audio wird gespeichert.", sticky: true))
             }
         }
+    }
+
+    /// Ein einzelner Tap startet auch mal aus Versehen, und das Beenden vergisst sich. Dann soll das Mikrofon nicht stundenlang offen sein.
+    private func endForgotten(_ id: String) {
+        guard tapsFn, let live, live.id == id, live.locked, store.get(id)?.quiet ?? 0 >= 120 else { return }
+        stop(); fn.forget()
+        notch.notify(.init(tone: .good, symbol: "mic.slash", title: "Aufnahme beendet", detail: "Zwei Minuten lang hat niemand gesprochen.", sticky: true))
     }
 
     /// `gap`: so lange lief die Aufnahme, ohne dass Ton auf die Platte kam. Der Anlauf des Mikrofons (unter 3 s) zaehlt nicht.
@@ -550,6 +559,9 @@ final class App: NSObject, NSApplicationDelegate {
         set { UserDefaults.standard.set(newValue, forKey: "kopiertesMerken") }
     }
 
+    /// Fn antippen statt halten. Fn zweimal tippen und Halten gehen in beiden Faellen.
+    private var tapsFn: Bool { UserDefaults.standard.bool(forKey: "fnAntippen") }
+
     private func remembered(_ kind: Clip.Kind) {
         Health.count(kind == .image ? .bild : .kopiert)
         guard !UserDefaults.standard.bool(forKey: "kopiertesErklaert"), !setup.isOpen, live == nil else { return }
@@ -565,6 +577,8 @@ final class App: NSObject, NSApplicationDelegate {
         }
         let copies = menu.insertItem(withTitle: "Kopiertes und Screenshots merken", action: #selector(toggleCopies), keyEquivalent: "", at: 2)
         copies.target = self; copies.state = remembersCopies ? .on : .off
+        let taps = menu.insertItem(withTitle: "Fn antippen statt halten", action: #selector(toggleTaps), keyEquivalent: "", at: 2)
+        taps.target = self; taps.state = tapsFn ? .on : .off
         if Autostart.possible {
             let start = menu.insertItem(withTitle: "Mit dem Mac starten", action: #selector(toggleStart), keyEquivalent: "", at: 3)
             start.target = self; start.state = Autostart.wanted && !unattended ? .on : .off
@@ -582,6 +596,13 @@ final class App: NSObject, NSApplicationDelegate {
         Autostart.set(!Autostart.wanted) { [weak self] in self.map { $0.live == nil && $0.pending.isEmpty && !$0.notch.isOpen } ?? true }
     }
     private static let loginItems = Hurdle.Fix.page(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
+
+    @objc private func toggleTaps() {
+        let on = !tapsFn
+        UserDefaults.standard.set(on, forKey: "fnAntippen"); fn.single = on
+        notch.notify(.init(tone: .good, symbol: "keyboard", title: on ? "Einmal tippen startet, noch einmal beendet" : "Halten startet, Loslassen beendet",
+                           detail: on ? "Enter beendet auch. Halten geht weiterhin." : "Zweimal tippen nimmt auf, ohne dass du hältst."))
+    }
 
     @objc private func toggleCopies() { remembersCopies.toggle(); remembersCopies ? clips.watch() : clips.stop() }
     @objc private func quit() { exit(0) }

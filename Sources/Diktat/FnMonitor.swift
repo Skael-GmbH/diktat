@@ -83,6 +83,10 @@ final class FnMonitor {
     func start() -> Bool { there { self.connect() } }
     /// Wer zuletzt kommt, steht vorn: neu anlegen holt Fn von einem Programm zurueck, das nach uns gestartet ist.
     func reclaim() { there { self.renew() } }
+    /// Ein Tap startet, der naechste beendet, statt Fn zu halten.
+    var single: Bool { get { there { self.gesture.single } } set { there { self.gesture.single = newValue } } }
+    /// Es laeuft keine Aufnahme: Der naechste Druck soll eine starten, nicht eine beenden, die es nicht gibt.
+    func forget() { there { self.gesture.reset(); self.watchKeys() } }
     /// Freigabe entzogen: Tap abbauen, damit `start` ihn spaeter neu anlegen kann.
     func stop() { there { self.disconnect() } }
 
@@ -192,6 +196,7 @@ final class FnMonitor {
             if !sawGlobe { sawGlobe = true; Log.write("Globus-Taste abgefangen") }
             return true
         }
+        if down { gesture.typed() }
         guard code == 36 || code == 76 else { return false }    // Enter, auch auf dem Ziffernblock
         if ateEnter { ateEnter = down; return true }            // Wiederholung und Loslassen gehoeren dazu
         // Mit Umschalt oder Command ist es kein "abschicken", das bleibt der App darunter.
