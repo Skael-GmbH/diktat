@@ -377,8 +377,8 @@ enum SelfTest {
         let source = URL(fileURLWithPath: args[1])
         let target = FileManager.default.temporaryDirectory.appendingPathComponent("diktat-probe-\(getpid()).wav")
         Task.detached {
-            let transcriber = Transcriber()
-            try? await Task.sleep(nanoseconds: 300_000_000)    // Netzstatus abwarten
+            let transcriber = Transcriber(); transcriber.ear.warm()    // wie beim Start der App
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             print("Wege: \(await transcriber.check()) online=\(transcriber.online)")
             let rec = Recorder(url: target), lock = NSLock(), t0 = Date()
             var tasks: [(Segment, Task<Transcript, Error>)] = []

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Neue Version fuer alle: ./release.sh "Was neu ist".
 # Erst proben:             ./release.sh --vorab "Was neu ist"   bekommt nur, wer in der Verwaltung „Vorabversionen“ anhat
+#                          ./release.sh --fuer-vorab v13        ein mit --probe gebautes, geprueftes Paket geht an dieselben
 #                          ./release.sh --fuer-alle v13         genau dieses gepruefte Paket geht an alle
 # Haben alle „Vorabversionen“ an: ./release.sh --probe "Was neu ist" laedt nur hoch, dann auf frischen Macs pruefen, dann --fuer-alle.
 # Baut auf dem Mac ($DIKTAT_MAC, Befehl der dort etwas ausfuehrt und rsync-Ziel),
@@ -8,6 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 early() { D=$(mktemp -d); echo "$1" > "$D/version.txt"; gh release upload vorab "$D/version.txt" --clobber; rm -rf "$D"; }
+if [ "${1:-}" = --fuer-vorab ]; then gh release view "${2:?Welche? Etwa v13}" --json tagName -q .tagName; early "${2#v}"; exit; fi
 if [ "${1:-}" = --fuer-alle ]; then gh release edit "${2:?Welche? Etwa v13}" --prerelease=false --latest; exit; fi
 VORAB=; case "${1:-}" in --vorab|--probe) VORAB=$1; shift;; esac
 MAC="${DIKTAT_MAC:-mac}"; NOTES="${1:?Was ist neu? In einem Satz.}"
