@@ -33,6 +33,18 @@ auf() { weg; zu=$(hoehe); hin; offen=$(hoehe)
 zeig() { echo "   $1: $(pgrep -x Diktat | tr '\n' ' ')Dienst: $(launchctl print "gui/$(id -u)/de.skael.diktat" 2>/dev/null | awk '/^\tpid = /{print $3}')"; lsappinfo list | grep -A6 '"Diktat"' | tr -s ' \t\n' ' ' | cut -c1-200 | sed 's/^/   ls: /'; echo; }
 # offen <Name> <mal>: Laesst sich das laufende Diktat oeffnen, wie per Doppelklick? Alle 5 Sekunden ein Versuch
 offen() { f=0; for i in $(seq "$2"); do e=$(t 15 open /Applications/Diktat.app 2>&1) || { f=$((f + 1)); echo "   $1, Versuch $i: $(echo "$e" | tail -1 | cut -c1-120)"; }; sleep 5; done; [ $f = 0 ] && echo "ok: $1 geoeffnet" || { echo "FEHLER: $1, $f von $2 mal"; schlecht=1; }; }
+hinweis() { for i in $(seq 25); do [ "$(defaults read de.skael.diktat autostartErklaert 2>/dev/null)" = 1 ] && { sleep 1; return 0; }; sleep 2; done; return 1; }    # steht erst, wenn der Hinweis kommt
+# Solange eine Meldung steht, muss die Notch auch aufgehen, wenn die Maus in der Reihe ueber dem Bildschirmrand liegt
+am_rand() { z=$(hoehe); /tmp/fenster maus $((B / 2)) -1; sleep 1.5; h=$(hoehe); bild "$1"; echo "   $1: $z -> $h"; [ "${z:-0}" -gt 40 ] && [ "${h:-0}" -gt 150 ]; }
+if [ "$1" = rand ]; then    # erst das Release, dann der Stand aus dem Repo, hier gebaut: so laesst sich eine Korrektur ohne neues Release pruefen
+  neu_mit_hinweis() { weg; defaults delete de.skael.diktat autostartErklaert 2>/dev/null; launchctl kickstart -k "gui/$(id -u)/de.skael.diktat"; hinweis || echo "   $1: Hinweis kam nicht"; }
+  neu_mit_hinweis Release; am_rand Release && echo "   Release: geht auf" || echo "   Release: bleibt zu"
+  cd "$H/.."; ./build.sh || exit 1; t 40 .build/Diktat --test | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "FEHLER: Selbsttest"; schlecht=1; }
+  X=/Applications/Diktat.app; rm "$X/Contents/MacOS/Diktat"; cp .build/Diktat "$X/Contents/MacOS/"; codesign --force --options runtime --entitlements Paket/Diktat.entitlements --sign - --identifier de.skael.diktat "$X" || exit 1
+  neu_mit_hinweis Repo; am_rand Repo && echo "ok: Repo, Maus am Rand oeffnet trotz Meldung" || { echo "FEHLER: Repo, Maus am Rand oeffnet nicht"; schlecht=1; }
+  sleep 1.5; h=$(hoehe); [ "${h:-0}" -gt 150 ] && echo "ok: bleibt dort offen ($h)" || { echo "FEHLER: geht unter der Maus wieder zu ($h)"; schlecht=1; }; auf Repo-danach
+  tail -6 "$D/diktat.log"; exit $schlecht
+fi
 if [ "$1" = einrichten ]; then    # Wie beim ersten Mal: Fenster offen, Bedienungshilfen kommen zuletzt dazu, Fenster zu, Uebergabe an den Dienst
   zeig "Einrichten offen"; bild einrichten; darf "$T" kTCCServiceAccessibility; sudo killall tccd; sleep 1
   osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("com.apple.accessibility.api", $(), $(), true)'; sleep 4; bild einrichten-fertig
@@ -64,9 +76,10 @@ if [ "$1" = update ]; then    # Kommt Diktat nach einem Update von selbst wieder
   P=$(pgrep -x Diktat); [ "$(echo $P | wc -w | tr -d ' ')" = 1 ] && [ $weg -lt 15 ] && echo "ok: nach dem Update wieder da" || { echo "FEHLER: nach dem Update nicht da ($P, $weg s weg)"; schlecht=1; }
   [ -n "$P" ] && [ "$P" = "$(launchctl print "$L" | awk '/^\tpid = /{print $3}')" ] && echo "ok: laeuft als Dienst" || { echo "FEHLER: laeuft nicht als Dienst"; schlecht=1; }
   pkill -9 -x Diktat; sleep 14; pgrep -x Diktat >/dev/null && echo "ok: nach einem Absturz wieder da" || { echo "FEHLER: nach einem Absturz weg"; schlecht=1; }
-  offen "Nach dem Update" 2; auf nach-dem-Update
-  for i in $(seq 15); do [ "$(defaults read de.skael.diktat autostartErklaert 2>/dev/null)" = 1 ] && break; sleep 2; done    # steht erst, wenn der Hinweis kommt
-  [ "$(defaults read de.skael.diktat autostartErklaert 2>/dev/null)" = 1 ] && echo "ok: Hinweis zum Autostart kam" || { echo "FEHLER: Hinweis zum Autostart kam nicht"; schlecht=1; }
+  offen "Nach dem Update" 2
+  hinweis && echo "ok: Hinweis zum Autostart kam" || { echo "FEHLER: Hinweis zum Autostart kam nicht"; schlecht=1; }
+  am_rand hinweis-Maus-am-Rand && echo "ok: Maus am Rand oeffnet trotz Meldung" || { echo "FEHLER: Maus am Rand oeffnet nicht, solange eine Meldung steht"; schlecht=1; }
+  auf nach-dem-Update
   tail -14 "$D/diktat.log"; exit $schlecht
 fi
 auf 0-vorher

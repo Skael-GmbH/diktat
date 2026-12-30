@@ -175,7 +175,7 @@ public struct NotchNotice {
     /// Schliesst die aufgeklappte Flaeche, z. B. bei Esc.
     public func close() { hoverTask = nil; setOpen(false) }
 
-    private var mouseInside: Bool { panel.frame.contains(mouse()) }
+    private var mouseInside: Bool { panel.frame.insetBy(dx: 0, dy: -1).contains(mouse()) }    // `contains` zaehlt die Oberkante nicht mit
     var mouse: () -> NSPoint = { NSEvent.mouseLocation }   // im Test ersetzbar, damit niemand die echte Maus bewegt
 
     func setOpen(_ open: Bool) {
@@ -315,7 +315,12 @@ final class HoverView: NSView {
     var onResize: ((NSSize) -> Void)?
     /// Ganz leere Bildpunkte bekommen keine Maus. Ein Hauch Schwarz (1 %) macht das Fenster im Leerlauf greifbar.
     var touchable = false { didSet { layer?.backgroundColor = touchable ? CGColor(gray: 0, alpha: 0.01) : nil } }
-    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
+    override init(frame: NSRect) {
+        super.init(frame: frame); wantsLayer = true
+        // Der Ueberstand ueber den Bildschirmrand bleibt immer greifbar, sonst oeffnet die ganz oben anliegende Maus nicht, solange eine Meldung steht.
+        let edge = NSView(frame: NSRect(x: 0, y: 0, width: frame.width, height: 1)); edge.autoresizingMask = .width
+        edge.wantsLayer = true; edge.layer?.backgroundColor = CGColor(gray: 0, alpha: 0.01); addSubview(edge)
+    }
     required init?(coder: NSCoder) { nil }
     override var isFlipped: Bool { true }
     override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); onResize?(size) }
