@@ -10,4 +10,14 @@ for wo in TextEdit "Google Chrome"; do
   # Diktieren, dann wie ein Mensch: mit der Tastatur zurueck, das Falsche markieren, richtig tippen, weiterschreiben.
   t 60 /Applications/Diktat.app/Contents/MacOS/Diktat --lernen "Bitte schick das heute noch an ${wort%:*}" "${wort#*:}" $(printf %s "${wort%:*}" | wc -c) | sed 's/^/   /'
   screencapture -x "$O/${wo// /}.png"; grep -qx "${wort%:*} = ${wort#*:}" "$W" && echo "ok: $wo" || { schlecht=1; echo "FEHLER: $wo"; sed 's/^/   /' "$W"; }; pkill -9 -x "$wo"
+done
+# Ein langes Diktat bekommt Absaetze, wo mehrere Zeilen hineingehen, auch in Chat-Feldern (contenteditable). Im Terminal bleibt es eine Zeile, sonst schickt der Umbruch einen Befehl ab.
+S="Das hier ist ein ganz normaler Satz mit genau zehn Wörtern."; L="$S $S $S $S Und dann kommt etwas Neues dran. $S $S"
+printf '<meta charset=utf-8><title>c</title><div id=f contenteditable role=textbox aria-multiline=true style="height:300px"></div><script>f.focus()</script>' > /tmp/c.html
+for wo in "TextEdit:/tmp/a.txt:ja" "Google Chrome:/tmp/l.html:ja" "Google Chrome:/tmp/c.html:ja" "Terminal::nein"; do
+  IFS=: read -r app datei soll <<< "$wo"; [ -z "$datei" ] || [ -e "$datei" ] || : > "$datei"; pbcopy < /dev/null
+  if [ "$app" = "Google Chrome" ]; then t 30 open -a "$app" --args --no-first-run --no-default-browser-check "file://$datei"; else t 30 open -a "$app" $datei; fi; sleep 7
+  t 40 /Applications/Diktat.app/Contents/MacOS/Diktat --absatz "$L" | sed 's/^/   /'; sleep 1
+  [ "$(pbpaste | grep -c '^Und dann kommt')" = 1 ] && ist=ja || ist=nein; n=${app// /}${datei##*/}; screencapture -x "$O/absatz-$n.png"
+  [ $ist = $soll ] && echo "ok: Absatz in $app $datei: $ist" || { schlecht=1; echo "FEHLER: Absatz in $app $datei: $ist statt $soll"; }; pkill -9 -x "$app"
 done; exit $schlecht

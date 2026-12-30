@@ -75,6 +75,7 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
             else if kind(before, finder: front?.bundleIdentifier == "com.apple.finder") == .other { stop = "Kein Textfeld aktiv" }
         }
 
+        if stop == nil, takesParagraphs(before.role, in: front?.bundleIdentifier ?? "") { text = Paragraphs.split(text) }
         if stop == nil, needsGap(after: previous, follows: follows) { text = " " + text }
         pasteboard.clearContents()
         guard pasteboard.setString(text, forType: .string) else { return .lost }
@@ -124,6 +125,11 @@ struct FieldState: Equatable {
 }
 
 extension Paster {
+    /// Absaetze nur in mehrzeilige Textfelder. In einem Terminal koennte ein Umbruch einen Befehl abschicken, und das steckt auch in Code-Editoren.
+    nonisolated static func takesParagraphs(_ role: String?, in app: String) -> Bool {
+        role == "AXTextArea" && app.range(of: "warp|term|ghostty|kitty|alacritty|hyper|tabby|console|vscode|vscodium|cursor|todesktop|windsurf|zed|jetbrains|xcode|sublime|nova", options: [.regularExpression, .caseInsensitive]) == nil
+    }
+
     /// Ein Leerzeichen zwischen zwei Saetzen, auch nach Getipptem. Nicht am Anfang, nach einem Umbruch, einer Klammer auf oder dem Zeichen eines Terminals.
     nonisolated static func needsGap(after previous: Character?, follows: Bool) -> Bool {
         follows || previous.map { $0.isLetter || $0.isNumber || ".,;:!?…)]}%€“”»’".contains($0) } ?? false

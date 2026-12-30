@@ -21,6 +21,7 @@ enum SelfTest {
         case "--autostart" where args.count == 2: MainActor.assumeIsolated { Autostart.set(args[1] == "an") { true }; RunLoop.main.run(until: Date().addingTimeInterval(8)) }; exit(0)
         // Nacheinander in die vorderste App, „#36“ drueckt dazwischen Enter, „kalt“ vorweg weckt sie nicht: bilder/leerzeichen.sh prueft, was dort steht.
         case "--einfuegen": MainActor.assumeIsolated { deliver(Array(args.dropFirst())) }
+        case "--absatz" where args.count == 2: MainActor.assumeIsolated { put(args[1]) }
         case "--lernen" where args.count == 4: MainActor.assumeIsolated { learn(args[1], args[2], back: Int(args[3]) ?? 0) }
         case "--notch": MainActor.assumeIsolated { _ = NSApplication.shared; let wrong = NotchController.hoverTest(); print(wrong.isEmpty ? "ok: Notch und Maus" : "FEHLER: Notch und Maus: \(wrong)"); exit(wrong.isEmpty ? 0 : 1) }; exit(0)
         case "--fern" where args.count == 3: FileHandle.standardOutput.write(ClipStore.readRemote(args[1], Int(args[2]) ?? -1)); exit(0)
@@ -45,6 +46,12 @@ enum SelfTest {
             }
             exit(0)
         }
+        while true { RunLoop.main.run() }
+    }
+
+    /// Fuegt einen Text ein wie nach einem Diktat.
+    @MainActor private static func put(_ text: String) -> Never {
+        Task { Paster.prepare(); try? await Task.sleep(for: .seconds(2)); print(await Paster.deliver(text, begun: Paster.touched())); exit(0) }
         while true { RunLoop.main.run() }
     }
 
@@ -235,6 +242,16 @@ enum SelfTest {
         }
         for (a, b) in [("Ähm, ja.", "Ja."), ("Ja, ähm, dann machen wir das.", "Ja, dann machen wir das."), ("Das ist, äh, gut.", "Das ist, gut."), ("Das ist äh gut. Ähm, und dann?", "Das ist gut. Und dann?"), ("Ähm", "Ähm"), ("Die Ähre und die Höhe", "Die Ähre und die Höhe"), ("Genau, ähm.", "Genau.")] {
             check(Transcriber.fluent(a) == b, "ohne Ähm: \(a) -> \(Transcriber.fluent(a))")
+        }
+        let thought = "Das hier ist ein ganz normaler Satz mit genau zehn Wörtern.", long = Array(repeating: thought, count: 4).joined(separator: " ")
+        let both = Paragraphs.split(long + " Und dann kommt etwas Neues dran. " + thought + " " + thought)
+        check(both == long + "\n\nUnd dann kommt etwas Neues dran. " + thought + " " + thought, "Absatz beim neuen Gedanken: \(both)")
+        check(Paragraphs.split(long) == long, "kurzes Diktat bleibt ein Absatz")
+        let spoken = String(repeating: "Wir treffen uns am 3. Januar um z. B. Vier Uhr und reden weiter ohne Punkt ", count: 8)
+        check(Paragraphs.split(spoken) == spoken, "kein Umbruch nach Datum und Abkürzung")
+        check(!Paragraphs.split(long + " " + long + " Danke dir!").hasSuffix("\n\nDanke dir!"), "kein einzelner Rest als Absatz")
+        for (role, app, want) in [("AXTextArea", "com.tinyspeck.slackmacgap", true), ("AXTextArea", "company.thebrowser.dia", true), ("AXTextField", "company.thebrowser.dia", false), (nil, "net.whatsapp.WhatsApp", false), ("AXTextArea", "dev.warp.Warp-Stable", false), ("AXTextArea", "com.apple.Terminal", false), ("AXTextArea", "com.googlecode.iterm2", false), ("AXTextArea", "com.mitchellh.ghostty", false), ("AXTextArea", "com.microsoft.VSCode", false), ("AXTextArea", "com.todesktop.230313mzl4w4u92", false)] as [(String?, String, Bool)] {
+            check(Paster.takesParagraphs(role, in: app) == want, "Absätze in \(app), \(role ?? "kein Element")")
         }
         let list = Words("Skael\nNext Go = NXTGO\n\nSchmitt Board = Schmidt Board\nC# = C#\n")
         check(list.apply("next go, Next-Go und nextgo. Aber nextgold nicht. Schmitt  Board") == "NXTGO, NXTGO und NXTGO. Aber nextgold nicht. Schmitt  Board", "Regeln: \(list.apply("next go, Next-Go und nextgo. Aber nextgold nicht. Schmitt  Board"))")
