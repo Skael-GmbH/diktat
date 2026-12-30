@@ -178,7 +178,7 @@ struct SetupView: View {
             if setup.stuck { "Die Taste kommt noch nicht an. Gib Diktat in der Liste für alle Apps frei, nicht nur für einzelne." }
             else if AccessGuide.viaPicker { "Apple zeigt dabei fünf Warnungen, wie bei jeder App, die Text einsetzt. Diktat nutzt es nur für die Taste und deinen Text." }
             else { "Gleich öffnet sich eine Liste. Zieh das Symbol aus dem gestrichelten Rahmen hinein und bestätige mit Touch ID." }
-        case .say: said ? "Das geht jetzt überall, mit zweimal Fn auch ohne Halten.\nEmojis öffnest du mit ⌃ ⌘ Leertaste." : "Lass los, wenn du fertig bist."
+        case .say: said ? "Das geht jetzt überall, mit zweimal Fn auch ohne Halten.\nDiktat startet ab jetzt mit deinem Mac.\nEmojis öffnest du mit ⌃ ⌘ Leertaste." : "Lass los, wenn du fertig bist."
         }
     }
 

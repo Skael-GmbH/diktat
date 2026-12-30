@@ -53,7 +53,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
         connectFn()
         setup.check = { [weak self] in await self?.transcriber.check() ?? [] }
-        setup.onFinish = { [weak self] in self?.settled() }
+        setup.onFinish = { [weak self] in UserDefaults.standard.set(true, forKey: "autostartErklaert"); self?.settled() }    // steht dort auf der letzten Seite
         setup.connect = { [weak self] in
             guard let self else { return false }
             if !fn.running { connectFn() }
@@ -98,10 +98,17 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Eingerichtet: ab jetzt als Dienst, und fuer unterwegs ohne Netz kommt das lokale Modell nach.
     private func settled() {
-        becomeService()
+        becomeService(); explainAutostart()
         warned.insert("Lokales Modell fehlt")
         refresh(deep: true, force: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in MainActor.assumeIsolated { self?.fetchModel() } }
+    }
+
+    /// Wer vor Version 53 eingerichtet hat, erfaehrt es einmal hier, sobald es wirklich gilt.
+    private func explainAutostart() {
+        guard Autostart.isService, Autostart.wanted, !UserDefaults.standard.bool(forKey: "autostartErklaert") else { return }
+        UserDefaults.standard.set(true, forKey: "autostartErklaert")
+        notch.notify(.init(tone: .good, symbol: "power", title: "Diktat startet jetzt mit deinem Mac", detail: "Du musst es nicht mehr selbst öffnen. Abschalten kannst du das hier unter „…“.", sticky: true))
     }
 
     private func becomeService() { Autostart.ensure { [weak self] in self.map { $0.live == nil && $0.pending.isEmpty && !$0.notch.isOpen } ?? true } }
@@ -539,12 +546,23 @@ final class App: NSObject, NSApplicationDelegate {
         }
         let copies = menu.insertItem(withTitle: "Kopiertes und Screenshots merken", action: #selector(toggleCopies), keyEquivalent: "", at: 2)
         copies.target = self; copies.state = remembersCopies ? .on : .off
+        if Autostart.possible {
+            let start = menu.insertItem(withTitle: "Mit dem Mac starten", action: #selector(toggleStart), keyEquivalent: "", at: 3)
+            start.target = self; start.state = Autostart.wanted && !unattended ? .on : .off
+        }
         if !Autostart.keptAlive {
             menu.addItem(.separator())
             menu.addItem(withTitle: "Diktat beenden", action: #selector(quit), keyEquivalent: "").target = self
         }
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
+
+    @objc private func toggleStart() {
+        // In den Systemeinstellungen abgeschaltet: Das kann nur der Nutzer dort zuruecknehmen.
+        if unattended, Autostart.wanted { Permissions.run(Self.loginItems); return }
+        Autostart.set(!Autostart.wanted) { [weak self] in self.map { $0.live == nil && $0.pending.isEmpty && !$0.notch.isOpen } ?? true }
+    }
+    private static let loginItems = Hurdle.Fix.page(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
 
     @objc private func toggleCopies() { remembersCopies.toggle(); remembersCopies ? clips.watch() : clips.stop() }
     @objc private func quit() { exit(0) }
@@ -601,9 +619,9 @@ final class App: NSObject, NSApplicationDelegate {
                               fix: Permissions.accessPage, blocking: false))
         }
         if remembersCopies, let hurdle = Permissions.shots(clips.denied) { all.append(hurdle) }
-        if Setup.done, unattended {
+        if Setup.done, unattended, Autostart.wanted {
             all.append(Hurdle(title: "Diktat startet nicht von selbst", detail: "Es ist unter „Anmeldeobjekte“ ausgeschaltet. Nach einem Neustart oder Absturz bliebe es weg.",
-                              fix: .page(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!), blocking: false))
+                              fix: Self.loginItems, blocking: false))
         }
         if rival?.app?.isTerminated == true { rival = nil }
         if let rival {

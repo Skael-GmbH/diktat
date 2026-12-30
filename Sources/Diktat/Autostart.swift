@@ -12,6 +12,20 @@ import ServiceManagement
     /// Von install.sh eingerichtet: launchd startet es auch nach „Beenden“ wieder.
     nonisolated static var keptAlive: Bool { NSDictionary(contentsOf: file)?["KeepAlive"] as? Bool == true }
 
+    /// „Mit dem Mac starten“ unter „…“: an, bis es jemand abschaltet.
+    nonisolated private(set) static var wanted: Bool {
+        get { UserDefaults.standard.object(forKey: "mitMacStarten") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "mitMacStarten") }
+    }
+    nonisolated static let possible = Bundle.main.bundlePath.hasPrefix("/Applications/")
+
+    /// Abschalten nimmt nur die Startdatei weg. Den laufenden Dienst zu beenden, beendete auch dieses Exemplar; er endet mit der Abmeldung.
+    static func set(_ on: Bool, idle: @escaping () -> Bool) {
+        wanted = on
+        if !on { try? FileManager.default.removeItem(at: file); if !isService { Task { try? await old.unregister() } } }
+        else if isService { try? writeFile() } else { ensure(idle: idle) }
+    }
+
     /// Aus dem DMG oder aus „Downloads“ gestartet: in „Programme“ umziehen und dort weitermachen. Eine aeltere Version wird ersetzt.
     static func moveHome() {
         let me = Bundle.main.bundleURL, home = URL(fileURLWithPath: "/Applications/\(Paths.name).app"), files = FileManager.default
@@ -49,7 +63,7 @@ import ServiceManagement
     nonisolated private static var old: SMAppService { .agent(plistName: "\(label).plist") }
     /// Hat es jemand in den Systemeinstellungen abgeschaltet? Dann bleibt es aus.
     nonisolated static var refused: Bool {
-        !isService && Bundle.main.bundlePath.hasPrefix("/Applications/") && (old.status == .requiresApproval || SMAppService.statusForLegacyPlist(at: file) == .requiresApproval)
+        !isService && possible && (old.status == .requiresApproval || SMAppService.statusForLegacyPlist(at: file) == .requiresApproval)
     }
 
     /// Bis Version 49 startete launchd die neue Version nicht (siehe oben), und Diktat blieb weg, bis es jemand oeffnete. Das tut darum dieser Helfer.
@@ -71,27 +85,29 @@ import ServiceManagement
 
     /// Uebergibt an den Dienst. Der beendet dieses Exemplar beim Start (main.swift), darum nie mitten in ein Diktat.
     static func ensure(idle: @escaping () -> Bool) {
-        guard Bundle.main.bundlePath.hasPrefix("/Applications/"), !isService else { return }
+        guard possible, wanted, !isService else { return }
         Task {
             while !idle() { try? await Task.sleep(for: .seconds(1)) }
             await Task.detached { await install() }.value
         }
     }
 
+    nonisolated private static func writeFile() throws {
+        let program = Bundle.main.executablePath ?? ""
+        guard (NSDictionary(contentsOf: file)?["ProgramArguments"] as? [String])?.first != program,
+              var plist = NSDictionary(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Library/LaunchAgents/\(label).plist")) as? [String: Any] else { return }
+        plist["BundleProgram"] = nil; plist["ProgramArguments"] = [program]
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: file, options: .atomic)
+    }
+
     nonisolated private static func install() async {
-        guard !refused else { return }
+        guard wanted, !refused else { return }
         if old.status == .enabled {
             Task { do { try await old.unregister() } catch { Log.write("Autostart, alte Anmeldung: \(error.localizedDescription)") } }
             for _ in 0..<50 where old.status == .enabled { try? await Task.sleep(for: .milliseconds(100)) }
         }
-        let program = Bundle.main.executablePath ?? ""
-        if (NSDictionary(contentsOf: file)?["ProgramArguments"] as? [String])?.first != program, var plist = NSDictionary(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Library/LaunchAgents/\(label).plist")) as? [String: Any] {
-            plist["BundleProgram"] = nil; plist["ProgramArguments"] = [program]
-            do {
-                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: file, options: .atomic)
-            } catch { return Log.write("Autostart, Startdatei: \(error.localizedDescription)") }
-        }
+        do { try writeFile() } catch { return Log.write("Autostart, Startdatei: \(error.localizedDescription)") }
         let domain = "gui/\(getuid())"
         _ = launchctl("bootout", "\(domain)/\(label)")
         var answer = ""

@@ -97,6 +97,11 @@ fi
 if [ "$1" = dienst ]; then
   sleep 8; zeig "Erster Start"; offen "Erster Start" 2
   for n in 1 2; do osascript -e 'tell application id "de.skael.diktat" to quit'; sleep 2; zeig "beendet"; t 15 open /Applications/Diktat.app; sleep 14; zeig "wieder geoeffnet $n"; auf "$n-wieder-geoeffnet"; offen "Wieder geoeffnet $n" 4; zeig "danach"; auf "$n-danach"; done
+  # Schalter „Mit dem Mac starten“: Aus laesst Diktat laufen und bleibt auch nach dem Oeffnen aus, An richtet es wieder ein
+  P=~/Library/LaunchAgents/de.skael.diktat.plist; X=/Applications/Diktat.app/Contents/MacOS/Diktat; pruef() { [ "$2" = "$3" ] && echo "ok: $1" || { echo "FEHLER: $1 (Datei $2, soll $3)"; schlecht=1; }; }; da() { [ -f $P ] && echo da || echo weg; }
+  pruef "Startdatei angelegt" $(da) da; vor=$(pgrep -x Diktat | head -1); t 20 $X --autostart aus; pruef "ausgeschaltet" $(da) weg; pruef "laeuft dabei weiter" "$(pgrep -x Diktat | head -1)" "$vor"
+  launchctl bootout "gui/$(id -u)/de.skael.diktat"; sleep 2; pgrep -x Diktat >/dev/null && { echo "FEHLER: laeuft nach der Abmeldung"; schlecht=1; }; t 15 open -g /Applications/Diktat.app; sleep 9; pruef "bleibt nach dem Oeffnen aus" $(da) weg; zeig "Autostart aus"
+  t 20 $X --autostart an; sleep 2; pruef "wieder eingeschaltet" $(da) da; zeig "Autostart an"; pruef "laeuft wieder als Dienst" "$(pgrep -x Diktat)" "$(launchctl print "gui/$(id -u)/de.skael.diktat" | awk '/^\tpid = /{print $3}')"
   tail -12 "$D/diktat.log"; exit $schlecht
 fi
 if [ "$1" = zweit ] || [ "$1" = schuss ]; then

@@ -23,7 +23,7 @@ import DiktatCore
         var state: [String: Any] = [
             "macos": "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)", "mac": Report.model(), "speicher": Int(ProcessInfo.processInfo.physicalMemory >> 30), "eingerichtet": Setup.done,
             "mikrofon": AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, "bedienungshilfen": Permissions.trusted,
-            "lokales_modell": Transcriber.hasLocal, "dienst": Autostart.isService ? "ja" : Autostart.refused ? "abgeschaltet" : "nein", "kopiertes": ClipStore.blocked ? "gesperrt" : copies ? "an" : "aus",
+            "lokales_modell": Transcriber.hasLocal, "dienst": Autostart.isService ? "ja" : !Autostart.wanted ? "aus" : Autostart.refused ? "abgeschaltet" : "nein", "kopiertes": ClipStore.blocked ? "gesperrt" : copies ? "an" : "aus",
             "hinweise": hurdles, "zaehler": UserDefaults.standard.dictionary(forKey: box) ?? [:], "meldungen": troubles(),
         ]
         state["absturz"] = Report.lastCrash().map(Report.scrub)

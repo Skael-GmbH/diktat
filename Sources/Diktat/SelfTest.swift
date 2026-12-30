@@ -16,6 +16,7 @@ enum SelfTest {
             }
             Autostart.returnAfterUpdate(); print("ok"); exit(0)
         case "--probe": probe(args)
+        case "--autostart" where args.count == 2: MainActor.assumeIsolated { Autostart.set(args[1] == "an") { true }; RunLoop.main.run(until: Date().addingTimeInterval(8)) }; exit(0)
         // Nacheinander in die vorderste App, „#36“ drueckt dazwischen Enter, „kalt“ vorweg weckt sie nicht: bilder/leerzeichen.sh prueft, was dort steht.
         case "--einfuegen": MainActor.assumeIsolated { deliver(Array(args.dropFirst())) }
         case "--notch": MainActor.assumeIsolated { _ = NSApplication.shared; let wrong = NotchController.hoverTest(); print(wrong.isEmpty ? "ok: Notch und Maus" : "FEHLER: Notch und Maus: \(wrong)"); exit(wrong.isEmpty ? 0 : 1) }; exit(0)
