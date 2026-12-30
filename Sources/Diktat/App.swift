@@ -90,7 +90,7 @@ final class App: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in MainActor.assumeIsolated { self?.reportHealth(); self?.updater.check() } }
         // Kein NSBackgroundActivityScheduler: der wartet im Akkubetrieb aufs Ladegeraet, und Updates kaemen dort nie an.
         hourly = .scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh(deep: true, force: true); self?.clips.prune(); self?.reportHealth(); self?.updater.check(); self?.fetchModel() }
+            MainActor.assumeIsolated { self?.refresh(deep: true, force: true); self?.clips.prune(); self?.reportHealth(); self?.updater.check(); self?.fetchModel(); if Setup.done { self?.becomeService() } }
         }
         hourly?.tolerance = 600
         Log.write("gestartet, \(store.items.count) Aufnahmen")
@@ -98,11 +98,13 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Eingerichtet: ab jetzt als Dienst, und fuer unterwegs ohne Netz kommt das lokale Modell nach.
     private func settled() {
-        Autostart.ensure { [weak self] in self.map { $0.live == nil && $0.pending.isEmpty && !$0.notch.isOpen } ?? true }
+        becomeService()
         warned.insert("Lokales Modell fehlt")
         refresh(deep: true, force: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in MainActor.assumeIsolated { self?.fetchModel() } }
     }
+
+    private func becomeService() { Autostart.ensure { [weak self] in self.map { $0.live == nil && $0.pending.isEmpty && !$0.notch.isOpen } ?? true } }
 
     private func reportHealth() { Health.send(transcriber, Health.state(hurdles: status.hurdles.map(\.title), copies: remembersCopies)) }
 
@@ -537,7 +539,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
         let copies = menu.insertItem(withTitle: "Kopiertes und Screenshots merken", action: #selector(toggleCopies), keyEquivalent: "", at: 2)
         copies.target = self; copies.state = remembersCopies ? .on : .off
-        if !Autostart.byScript {
+        if !Autostart.keptAlive {
             menu.addItem(.separator())
             menu.addItem(withTitle: "Diktat beenden", action: #selector(quit), keyEquivalent: "").target = self
         }

@@ -119,6 +119,6 @@ import Security
         }
         try? files.removeItem(at: new); try? files.removeItem(at: app.deletingLastPathComponent())
         Log.write("Version \(version) eingesetzt, starte neu")
-        exit(0)    // nicht 1: launchd duerfte die neue nicht starten. Das tut der Helfer aus ihrem Selbsttest, siehe Autostart.returnAfterUpdate.
+        exit(1)    // launchd startet den Dienst nach einem Fehler neu. Sonst oeffnet ihn der Helfer aus dem Selbsttest, siehe Autostart.returnAfterUpdate.
     }
 }

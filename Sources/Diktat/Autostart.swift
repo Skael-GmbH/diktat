@@ -2,10 +2,15 @@ import AppKit
 import DiktatCore
 import ServiceManagement
 
-/// Start bei der Anmeldung, und nach einem Absturz von selbst wieder. Wer aus dem Quelltext baut, bekommt das von install.sh.
+/// Start bei der Anmeldung, und nach einem Absturz oder Update von selbst wieder: ueber eine Startdatei in ~/Library/LaunchAgents.
+/// Nicht ueber SMAppService: Den legt macOS auf genau das Programm fest, das angemeldet wurde, und schiesst nach jedem Update das neue ab
+/// („Launch Constraint Violation“). Auch neu anmelden half auf echten Macs nicht zuverlaessig. Auf Test-Macs ohne Systemschutz faellt das nicht auf.
 @MainActor enum Autostart {
     nonisolated static let label = "de.skael.diktat"
-    nonisolated static let byScript = FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Library/LaunchAgents/\(label).plist")
+    nonisolated static let isService = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == label
+    nonisolated private static let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+    /// Von install.sh eingerichtet: launchd startet es auch nach „Beenden“ wieder.
+    nonisolated static var keptAlive: Bool { NSDictionary(contentsOf: file)?["KeepAlive"] as? Bool == true }
 
     /// Aus dem DMG oder aus „Downloads“ gestartet: in „Programme“ umziehen und dort weitermachen. Eine aeltere Version wird ersetzt.
     static func moveHome() {
@@ -40,34 +45,67 @@ import ServiceManagement
         exit(0)
     }
 
-    /// Hat es jemand in den Systemeinstellungen abgeschaltet?
-    nonisolated static var refused: Bool { !byScript && Bundle.main.bundlePath.hasPrefix("/Applications/") && SMAppService.agent(plistName: "\(label).plist").status == .requiresApproval }
+    /// So waren Versionen bis 49 angemeldet.
+    nonisolated private static var old: SMAppService { .agent(plistName: "\(label).plist") }
+    /// Hat es jemand in den Systemeinstellungen abgeschaltet? Dann bleibt es aus.
+    nonisolated static var refused: Bool {
+        !isService && Bundle.main.bundlePath.hasPrefix("/Applications/") && (old.status == .requiresApproval || SMAppService.statusForLegacyPlist(at: file) == .requiresApproval)
+    }
 
-    /// Der Dienst ist auf genau das Programm festgelegt, mit dem er angemeldet wurde. Nach einem Update schiesst macOS darum das neue ab, sobald
-    /// launchd es startet („Code Signature Invalid“), und Diktat blieb weg, bis es jemand oeffnete. Also oeffnen wir es selbst, und `ensure` meldet den Dienst neu an.
-    /// Das laeuft im Selbsttest der neuen Version, bevor die alte sie einsetzt: So kommen auch Versionen durch, die davon noch nichts wissen.
+    /// Bis Version 49 startete launchd die neue Version nicht (siehe oben), und Diktat blieb weg, bis es jemand oeffnete. Das tut darum dieser Helfer.
+    /// Er laeuft im Selbsttest der neuen Version, bevor die alte sie einsetzt: So kommen auch Versionen durch, die davon noch nichts wissen.
     /// Wartet auf das Ende der alten und tut nichts, wenn dann keine neue daliegt. `set -m`: eigene Prozessgruppe, sonst raeumt launchd den Helfer mit ab.
     nonisolated static func returnAfterUpdate() {
         guard Bundle.main.bundlePath == Paths.base.appendingPathComponent("Update/Diktat.app").path else { return }
         let script = """
-        set -m; (while kill -0 $0; do sleep 3; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep 1
-        [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' /Applications/Diktat.app/Contents/Info.plist)" = $1 ] || exit
-        pgrep -U $(id -u) -x Diktat || open -g /Applications/Diktat.app; sleep 2; done) >/dev/null 2>&1 &
+        set -m; a=$(ps -o comm= -p $0); a=${a%/Contents/*}; (while kill -0 $0; do sleep 3; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep 1
+        [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$a/Contents/Info.plist")" = $1 ] || exit
+        pgrep -U $(id -u) -x Diktat || open -g "$a"; sleep 2; done) >/dev/null 2>&1 &
         """
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", script, "\(getppid())", "\(Updater.build)"]
         try? p.run(); p.waitUntilExit()
     }
 
+    /// Uebergibt an den Dienst. Der beendet dieses Exemplar beim Start (main.swift), darum nie mitten in ein Diktat.
     static func ensure(idle: @escaping () -> Bool) {
-        guard Bundle.main.bundlePath.hasPrefix("/Applications/"), !byScript, ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] != label else { return }
-        let agent = SMAppService.agent(plistName: "\(label).plist")
-        // Hat es jemand in den Systemeinstellungen abgeschaltet, steht hier .requiresApproval: dann bleibt es aus.
-        guard agent.status != .requiresApproval else { return }
+        guard Bundle.main.bundlePath.hasPrefix("/Applications/"), !isService else { return }
         Task {
-            while !idle() { try? await Task.sleep(for: .seconds(1)) }    // der Dienst beendet dieses Exemplar: nie mitten in ein Diktat
-            // Schon angemeldet, aber nicht als Dienst gestartet: neu anmelden. Der Eintrag kann noch zu einer aelteren Signatur gehoeren.
-            if agent.status == .enabled { try? await agent.unregister(); try? await Task.sleep(for: .seconds(1)) }
-            do { try agent.register() } catch { Log.write("Autostart: \(error.localizedDescription)") }
+            while !idle() { try? await Task.sleep(for: .seconds(1)) }
+            await Task.detached { await install() }.value
         }
+    }
+
+    nonisolated private static func install() async {
+        guard !refused else { return }
+        if old.status == .enabled {
+            Task { do { try await old.unregister() } catch { Log.write("Autostart, alte Anmeldung: \(error.localizedDescription)") } }
+            for _ in 0..<50 where old.status == .enabled { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        let program = Bundle.main.executablePath ?? ""
+        if (NSDictionary(contentsOf: file)?["ProgramArguments"] as? [String])?.first != program, var plist = NSDictionary(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Library/LaunchAgents/\(label).plist")) as? [String: Any] {
+            plist["BundleProgram"] = nil; plist["ProgramArguments"] = [program]
+            do {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: file, options: .atomic)
+            } catch { return Log.write("Autostart, Startdatei: \(error.localizedDescription)") }
+        }
+        let domain = "gui/\(getuid())"
+        _ = launchctl("bootout", "\(domain)/\(label)")
+        var answer = ""
+        for _ in 0..<5 {    // das Abmelden braucht manchmal einen Moment
+            try? await Task.sleep(for: .seconds(1))
+            answer = launchctl("bootstrap", domain, file.path)
+            if answer.isEmpty { break }
+        }
+        try? await Task.sleep(for: .seconds(15))    // laengst vorbei, wenn der Dienst uebernimmt
+        let job = launchctl("print", "\(domain)/\(label)").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        Log.write("Autostart: Dienst uebernimmt nicht. \(answer) \(job.filter { $0.hasPrefix("state") || $0.hasPrefix("last exit") || $0.hasPrefix("path") || $0.hasPrefix("properties") }.joined(separator: ", "))")
+    }
+
+    nonisolated private static func launchctl(_ args: String...) -> String {
+        let p = Process(), pipe = Pipe(); p.executableURL = URL(fileURLWithPath: "/bin/launchctl"); p.arguments = args; p.standardOutput = pipe; p.standardError = pipe
+        do { try p.run() } catch { return error.localizedDescription }
+        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self); p.waitUntilExit()
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

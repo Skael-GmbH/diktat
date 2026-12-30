@@ -10,7 +10,7 @@ let label = Bundle.main.bundleIdentifier ?? Autostart.label
 let others = NSRunningApplication.runningApplications(withBundleIdentifier: label).filter { $0 != .current }
 if !others.isEmpty {
     // Der Dienst (launchd) hat Vorrang vor einem per Doppelklick gestarteten Exemplar, sonst startete er endlos neu.
-    guard ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == label else { exit(0) }
+    guard Autostart.isService else { exit(0) }
     // Als Signal, nicht mit terminate(): Das schickt ein AppleEvent. Tut die App das, bevor NSApplication sie angemeldet hat, erreicht sie
     // selbst nie wieder eins, und der Finder sagt bei jedem Doppelklick „nicht mehr geöffnet“ (-600).
     others.forEach { kill($0.processIdentifier, SIGTERM) }
