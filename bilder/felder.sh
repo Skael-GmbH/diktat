@@ -7,8 +7,8 @@ sw_vers -productVersion; t 90 swiftc -O "$H/felder.swift" -o /tmp/felder 2>&1 | 
 for c in warp ghostty iterm2; do t 100 brew install --cask $c > /tmp/$c.log 2>&1 & done; wait
 for a in Warp Ghostty iTerm "Google Chrome" "Visual Studio Code"; do xattr -dr com.apple.quarantine "/Applications/$a.app" 2>/dev/null; done
 probe() { echo "== $1"; t 20 open -a "$1" ${3:+"$3"} || return; sleep "${4:-6}"; t 10 osascript -e "tell application \"$1\" to activate" >/dev/null; sleep 1
-  [ "$1" != Warp ] || { t 10 screencapture -x "$O/Warp-Start.png"; for _ in 1 2 3; do taste 'key code 53'; sleep 1; done; }
+  [ "$1" != Warp ] || for i in 1 2 3 4 5 6 7 8; do t 10 screencapture -x "$O/Warp-$i.png"; t 15 /tmp/felder "$2" "-----"; taste 'key code 36'; sleep 2.5; done
   taste 'keystroke "das ist ein Test mit Diktat"'; sleep 1.5; t 15 /tmp/felder "$2" "das ist ein Test mit"; t 10 screencapture -x "$O/$(echo "$1-$5" | tr -c 'a-zA-Z0-9\n' _).png"; }
 mkdir -p ~/w; echo '<meta charset=utf-8><textarea autofocus rows=5 cols=60></textarea>' > ~/w/feld.html; echo '<meta charset=utf-8><div contenteditable id=a style="border:1px solid;height:90px"></div><script>a.focus()</script>' > ~/w/frei.html
-probe Terminal com.apple.Terminal "" 4; probe iTerm com.googlecode.iterm2; probe Ghostty com.mitchellh.ghostty; probe Warp dev.warp.Warp-Stable "" 12
+probe Warp dev.warp.Warp-Stable "" 12; probe Terminal com.apple.Terminal "" 4; probe iTerm com.googlecode.iterm2; probe Ghostty com.mitchellh.ghostty
 probe "Google Chrome" com.google.Chrome ~/w/feld.html 8 feld; probe "Google Chrome" com.google.Chrome ~/w/frei.html 5 frei
