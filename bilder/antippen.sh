@@ -22,7 +22,7 @@ starte false; fn .1; soll "ausgeschaltet: ein Tap sperrt nicht" 0 1.5; fn .1; sl
 # So schaltet man es wirklich ein: „…“ in der Notch, dann der Eintrag im Menue. Es gilt sofort, ohne Neustart.
 sleep 1; B=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.screens.js[0].frame.size.width'); /tmp/fenster maus $((B / 2)) 600; sleep 1; /tmp/fenster maus $((B / 2)) 0; sleep 3
 perl -e 'alarm 15; exec @ARGV' /tmp/fenster ax de.skael.diktat "Zugang und Hilfe" druecken & sleep 2; screencapture -x /tmp/bilder/menue.png
-osascript -e 'tell application "System Events"' -e 'keystroke "fn"' -e 'delay 0.5' -e 'key code 36' -e 'end tell'; sleep 1; /tmp/fenster maus $((B / 2)) 600; sleep 1; screencapture -x /tmp/bilder/meldung.png
+osascript -e 'tell application "System Events"' -e 'keystroke "fn"' -e 'delay 0.5' -e 'key code 36' -e 'end tell'; sleep 1; screencapture -x /tmp/bilder/meldung.png; /tmp/fenster maus $((B / 2)) 600; sleep 1; screencapture -x /tmp/bilder/meldung-maus-weg.png
 [ "$(defaults read de.skael.diktat fnAntippen)" = 1 ] && echo "ok: im Menue eingeschaltet" || { echo "FEHLER: im Menue nicht eingeschaltet"; schlecht=1; }
 fn .1; soll "gilt sofort" 1 2; fn .1; soll "und beendet" 0 1.5
 pgrep -x Diktat >/dev/null || { echo "FEHLER: Diktat ist weg"; schlecht=1; }
