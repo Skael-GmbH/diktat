@@ -107,8 +107,13 @@ final class App: NSObject, NSApplicationDelegate {
     /// Wer vor Version 53 eingerichtet hat, erfaehrt es einmal hier, sobald es wirklich gilt.
     private func explainAutostart() {
         guard Autostart.isService, Autostart.wanted, !UserDefaults.standard.bool(forKey: "autostartErklaert") else { return }
-        UserDefaults.standard.set(true, forKey: "autostartErklaert")
-        notch.notify(.init(tone: .good, symbol: "power", title: "Diktat startet jetzt mit deinem Mac", detail: "Du musst es nicht mehr selbst öffnen. Abschalten kannst du das hier unter „…“.", sticky: true))
+        Task {
+            // Beim Start kommen oft noch andere Meldungen, die diese ersetzten. Darum warten, bis die Notch frei ist.
+            repeat { try? await Task.sleep(for: .seconds(20)) } while live != nil || !pending.isEmpty || !notch.isFree
+            guard Autostart.wanted, !UserDefaults.standard.bool(forKey: "autostartErklaert") else { return }
+            UserDefaults.standard.set(true, forKey: "autostartErklaert")
+            notch.notify(.init(tone: .good, symbol: "power", title: "Diktat startet jetzt mit deinem Mac", detail: "Du musst es nicht mehr selbst öffnen. Abschalten kannst du das hier unter „…“.", sticky: true))
+        }
     }
 
     private func becomeService() { Autostart.ensure { [weak self] in self.map { $0.live == nil && $0.pending.isEmpty && !$0.notch.isOpen } ?? true } }

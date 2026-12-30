@@ -147,6 +147,7 @@ public struct NotchNotice {
     }
 
     public var isOpen: Bool { model.open }
+    public var isFree: Bool { !model.open && model.notice == nil }
     public func setContent<V: View>(_ content: V) { model.content = AnyView(content) }
 
     // MARK: Maus

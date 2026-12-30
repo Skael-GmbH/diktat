@@ -64,7 +64,9 @@ if [ "$1" = update ]; then    # Kommt Diktat nach einem Update von selbst wieder
   P=$(pgrep -x Diktat); [ "$(echo $P | wc -w | tr -d ' ')" = 1 ] && [ $weg -lt 15 ] && echo "ok: nach dem Update wieder da" || { echo "FEHLER: nach dem Update nicht da ($P, $weg s weg)"; schlecht=1; }
   [ -n "$P" ] && [ "$P" = "$(launchctl print "$L" | awk '/^\tpid = /{print $3}')" ] && echo "ok: laeuft als Dienst" || { echo "FEHLER: laeuft nicht als Dienst"; schlecht=1; }
   pkill -9 -x Diktat; sleep 14; pgrep -x Diktat >/dev/null && echo "ok: nach einem Absturz wieder da" || { echo "FEHLER: nach einem Absturz weg"; schlecht=1; }
-  offen "Nach dem Update" 2; auf nach-dem-Update; tail -14 "$D/diktat.log"; exit $schlecht
+  offen "Nach dem Update" 2; auf nach-dem-Update
+  for i in $(seq 15); do [ "$(defaults read de.skael.diktat autostartErklaert 2>/dev/null)" = 1 ] && break; sleep 2; done; sleep 2; bild hinweis; h=$(hoehe); [ "${h:-0}" -gt 40 ] && echo "ok: Hinweis zum Autostart steht da ($h)" || { echo "FEHLER: Hinweis zum Autostart fehlt ($h)"; schlecht=1; }
+  tail -14 "$D/diktat.log"; exit $schlecht
 fi
 auf 0-vorher
 if [ "$1" = tempo ]; then    # Wie schnell geht die Notch auf, vor und nach einem Screenshot, und was tut die App dabei?
