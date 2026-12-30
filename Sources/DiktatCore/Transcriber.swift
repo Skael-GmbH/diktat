@@ -29,13 +29,12 @@ public final class Transcriber: @unchecked Sendable {
     static let hedge = 5.0     // so lange hat die Cloud allein Zeit
     static let tries = 4
     static let hint = "Diese Sprachnachricht mischt Deutsch und Englisch. Transkribiere jede Sprache wörtlich und behalte englische Fachbegriffe, Firmen- und Produktnamen im Original."
-    /// Eigene Namen und Fachwoerter, je Zeile eins, in `woerter.txt` neben den Aufnahmen. Gilt ab dem naechsten Start.
-    static let names = ((try? String(contentsOf: Paths.words, encoding: .utf8)) ?? "")
-        .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: ", ")
+    /// Eigene Namen und Fachwoerter, siehe `Words`.
+    static var names: String { Words.current.names.joined(separator: ", ") }
     /// Gemessen an 48 s echtem Diktat in lauter Umgebung (94 Woerter), in 12-s-Stuecken: gpt-transcribe 93 bis 94,
     /// gpt-4o-transcribe 47 bis 99, das liess ganze Saetze weg.
     static let model = "openai/gpt-transcribe"
-    static let prompt = names.isEmpty ? hint : "\(hint) Eigennamen in dieser Schreibweise: \(names)."
+    static var prompt: String { let names = names; return names.isEmpty ? hint : "\(hint) Eigennamen in dieser Schreibweise: \(names)." }
 
     private static let whisper = [Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/whisper-cli"), URL(fileURLWithPath: "/opt/homebrew/bin/whisper-cli")]
         .first { FileManager.default.isExecutableFile(atPath: $0.path) } ?? URL(fileURLWithPath: "/opt/homebrew/bin/whisper-cli")
@@ -185,7 +184,7 @@ public final class Transcriber: @unchecked Sendable {
             throw TranscriberError(reason: why.joined(separator: ". "))
         }
         Log.write(String(format: "%@: %d Wörter aus %.1f s Audio in %.1f s", best.engine.rawValue, best.keys.count, seconds, -started.timeIntervalSinceNow))
-        return Transcript(text: best.text, engine: best.engine)
+        return Transcript(text: Words.current.apply(best.text), engine: best.engine)
     }
 
     /// Bricht `work` nach `limit` Sekunden ab.

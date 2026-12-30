@@ -12,7 +12,8 @@ if [ "${1:-}" = --fuer-alle ]; then gh release edit "${2:?Welche? Etwa v13}" --p
 VORAB=; case "${1:-}" in --vorab|--probe) VORAB=$1; shift;; esac
 MAC="${DIKTAT_MAC:-mac}"; NOTES="${1:?Was ist neu? In einem Satz.}"
 [ -z "$(git status --porcelain)" ] || { echo "Es gibt Aenderungen ohne Commit"; exit 1; }
-git fetch -q origin; [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "HEAD ist nicht origin/main, erst pushen"; exit 1; }
+B=main; [ -z "$VORAB" ] || B=$(git branch --show-current)    # an alle geht nur, was auf main steht
+git fetch -q origin; [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$B")" ] || { echo "HEAD ist nicht origin/$B, erst pushen"; exit 1; }
 N=$(git rev-list --count HEAD); TAG="v$N"
 ! gh release view "$TAG" >/dev/null 2>&1 || { echo "$TAG gibt es schon"; exit 1; }
 rsync -az --delete --exclude .git --exclude .build --exclude .whisper --exclude dist ./ "$MAC":Projects/diktat/

@@ -30,10 +30,30 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
         let front = NSWorkspace.shared.frontmostApplication, pid = front?.processIdentifier ?? 0
         var field = FieldState()
         let follows = last.map { $0.pid == pid && begun <= $0.touched } ?? false
-        last = nil
+        last = nil; target = nil
         let result = await paste(text, into: front, follows: follows, &field)
         Log.write("Einfuegen: \(front?.bundleIdentifier ?? "?"), \(field.role ?? "kein Element"), \(result)")
         return result
+    }
+
+    /// Welche Namen verbessert jemand im eben eingefuegten Text? Sieht nur in das Feld, in das Diktat selbst geschrieben hat, hoechstens 90 s lang,
+    /// und nicht in ganze Dokumente. `wanted`: weiter hinsehen?
+    static func corrections(of text: String, while wanted: () -> Bool) async -> [Words.Rule] {
+        var found: [Words.Rule] = [], sure = found
+        for _ in 0..<90 where wanted() {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let target, let now = await onAX({ (target.read(kAXNumberOfCharactersAttribute) as? Int ?? 0) > 20_000 ? nil : target.read(kAXValueAttribute) as? String }),
+                  Words.holds(now, text) else { break }
+            let rules = Words.learn(pasted: text, now: now, known: known)
+            if rules == found { sure = rules }    // zweimal dasselbe: fertig getippt, nicht mittendrin
+            found = rules
+        }
+        return sure
+    }
+    private static var target: AXUIElement?
+
+    private static func known(_ word: String) -> Bool {
+        ["de", "en"].contains { NSSpellChecker.shared.checkSpelling(of: word, startingAt: 0, language: $0, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound }
     }
 
     /// Wohin das letzte Diktat ging. Hat bis zum naechsten niemand getippt oder geklickt, steht der Cursor noch direkt dahinter. Das gilt
@@ -64,6 +84,7 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
 
         // Auch wenn die App nicht verraet, ob er ankam (Chrome, solange sein AX-Baum fehlt): dann eher ein Leerzeichen zu viel als zwei Saetze, die kleben.
         let pid = front?.processIdentifier ?? 0
+        target = field
         guard let field, before.readable else { last = (pid, touched()); return verdict(.unsure, before) }
         let start = Date()
         while true {

@@ -9,7 +9,7 @@ import SwiftUI
 enum SelfTest {
     static func run(_ args: [String]) -> Never {
         switch args[0] {
-        case "--test": steps(); gestures(); segments(); voice(); MainActor.assumeIsolated { history() }; 
+        case "--test": steps(); gestures(); segments(); spellings(); voice(); MainActor.assumeIsolated { history() }; 
             for (before, follows, gap) in [("n", false, true), (".", false, true), ("?", false, true), ("“", false, true), ("7", false, true), (nil, false, false), (" ", false, false), ("\u{a0}", false, false), ("\n", false, false),
                                            ("(", false, false), ("„", false, false), ("/", false, false), ("@", false, false), ("❯", false, false), (nil, true, true)] as [(Character?, Bool, Bool)] {
                 check(Paster.needsGap(after: before, follows: follows) == gap, "Leerzeichen nach \(before.map(String.init) ?? "nichts")")
@@ -19,6 +19,7 @@ enum SelfTest {
         case "--autostart" where args.count == 2: MainActor.assumeIsolated { Autostart.set(args[1] == "an") { true }; RunLoop.main.run(until: Date().addingTimeInterval(8)) }; exit(0)
         // Nacheinander in die vorderste App, „#36“ drueckt dazwischen Enter, „kalt“ vorweg weckt sie nicht: bilder/leerzeichen.sh prueft, was dort steht.
         case "--einfuegen": MainActor.assumeIsolated { deliver(Array(args.dropFirst())) }
+        case "--lernen" where args.count == 4: MainActor.assumeIsolated { learn(args[1], args[2], back: Int(args[3]) ?? 0) }
         case "--notch": MainActor.assumeIsolated { _ = NSApplication.shared; let wrong = NotchController.hoverTest(); print(wrong.isEmpty ? "ok: Notch und Maus" : "FEHLER: Notch und Maus: \(wrong)"); exit(wrong.isEmpty ? 0 : 1) }; exit(0)
         case "--fern" where args.count == 3: FileHandle.standardOutput.write(ClipStore.readRemote(args[1], Int(args[2]) ?? -1)); exit(0)
         case "--bild" where args.count == 2: MainActor.assumeIsolated { pictures(URL(fileURLWithPath: args[1])) }; exit(0)
@@ -41,6 +42,29 @@ enum SelfTest {
                 try? await Task.sleep(for: .seconds(0.7))
             }
             exit(0)
+        }
+        while true { RunLoop.main.run() }
+    }
+
+    /// Fuegt ein, markiert wie ein Mensch die letzten Zeichen und tippt darueber: bilder/lernen.sh.
+    @MainActor private static func learn(_ text: String, _ right: String, back: Int) -> Never {
+        func press(_ code: CGKeyCode, _ flags: CGEventFlags = [], _ typed: Character? = nil) async {
+            for down in [true, false] {
+                let event = CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: code, keyDown: down)
+                event?.flags = flags; if let typed { let u = Array(String(typed).utf16); event?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u) }
+                event?.post(tap: .cghidEventTap)
+            }
+            try? await Task.sleep(for: .seconds(0.05))
+        }
+        Task {
+            Paster.prepare(); try? await Task.sleep(for: .seconds(2))
+            print(await Paster.deliver(text, begun: Paster.touched()))
+            var over = false; let watch = Task { await Paster.corrections(of: text) { !over } }
+            try? await Task.sleep(for: .seconds(1.5))
+            for _ in 0..<back { await press(123, .maskShift) }
+            for c in right { await press(0, [], c) }
+            try? await Task.sleep(for: .seconds(4)); over = true
+            print((try? Words.remember(await watch.value)) ?? []); exit(0)
         }
         while true { RunLoop.main.run() }
     }
@@ -151,6 +175,30 @@ enum SelfTest {
         check(Transcriber.tidy(names: "Skael", "… dass Scale OS das macht. Und dann …") == "dass Skael OS das macht. Und dann", "Kanten und Firmenname")
         var silent = Segmenter(); _ = silent.feed(tone(5, 0.0002))
         check((silent.finish(total: 5)?.voiced ?? 1) < 0.25, "Stille ist keine Sprache")
+    }
+
+    /// Einmal verbessert, fuer immer gemerkt. Umformuliertes darf dagegen nie zur Regel werden.
+    private static func spellings() {
+        let words: Set = ["next", "go", "gmbh", "schmitt", "board", "cloud", "code", "whisper", "flow", "haus", "maus", "das", "ist", "heute", "morgen", "brief", "plan", "straße", "schmidt", "wetter"]
+        func learn(_ a: String, _ b: String) -> [String] { Words.learn(pasted: a, now: b) { words.contains($0.lowercased()) }.map { ($0.wrong ?? "") + ">" + $0.right } }
+        check(learn("Schick das an Next Go bitte heute.", "Schick das an NXTGO bitte heute.") == ["Next Go>NXTGO"], "Name gelernt")
+        check(learn("Das liegt im Schmitt Board von gestern.", "Das liegt im Schmidt Board von gestern.") == ["Schmitt Board>Schmidt Board"], "Nachbar gehoert zum Namen")
+        check(learn("Frag mal Cloud Code danach.", "Frag mal Claude Code danach.") == ["Cloud Code>Claude Code"], "zwei Woerter, eins falsch")
+        check(learn("So wie Whisper Flow das macht.", "~ zsh\nSo wie Wispr Flow das macht. Und noch mehr Text danach") == ["Whisper Flow>Wispr Flow"], "auch mit Text davor und dahinter")
+        check(learn("Frag cloud danach.", "Frag Claude danach.") == [">Claude"], "gewoehnliches Wort nie ersetzen, nur vormerken")
+        check(learn("Das ist nextgo und so.", "Das ist NXTGO und so.") == ["nextgo>NXTGO"], "zusammengeschrieben")
+        for (a, b) in [("Das Haus ist heute gut.", "Die Maus ist morgen gut."), ("das ist gut", "Das ist gut"), ("Wir gehen morgen hin.", "Wir fahren morgen hin."), ("Guten Tag zusammen", ""), ("Das ist ein Tset hier.", "Das ist ein Test hier."),
+                       ("Ich komme heute", "Ich komme heute mit NXTGO"), ("Eins zwei drei vier fünf", "Ganz anderer Text steht jetzt hier drin"), ("Der Plan ist gut", "Der Brief ist gut")] {
+            check(learn(a, b).filter { !$0.hasPrefix(">Test") }.isEmpty, "keine Schreibweise: \(a) -> \(b): \(learn(a, b))")
+        }
+        let list = Words("Skael\nNext Go = NXTGO\n\nSchmitt Board = Schmidt Board\nC# = C#\n")
+        check(list.apply("next go, Next-Go und nextgo. Aber nextgold nicht. Schmitt  Board") == "NXTGO, NXTGO und NXTGO. Aber nextgold nicht. Schmitt  Board", "Regeln: \(list.apply("next go, Next-Go und nextgo. Aber nextgold nicht. Schmitt  Board"))")
+        check(list.names == ["Skael", "NXTGO", "Schmidt Board", "C#"], "Namen fuers Modell")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("woerter-\(getpid()).txt"); defer { try? FileManager.default.removeItem(at: file) }
+        try? "Skael".write(to: file, atomically: true, encoding: .utf8)
+        let rule = Words.Rule(wrong: "Next Go", right: "NXTGO"), first = try? Words.remember([rule, .init(wrong: nil, right: "Skael")], in: file), second = try? Words.remember([rule], in: file)
+        check(first == [rule] && second == [] && (try? String(contentsOf: file, encoding: .utf8)) == "Skael\nNext Go = NXTGO\n", "merken, aber nur einmal")
+        try? Words.forget([rule], in: file); check((try? String(contentsOf: file, encoding: .utf8)) == "Skael\n", "und wieder vergessen")
     }
 
     /// Laerm ist keine Stimme, eine Stimme bleibt auch fast unhoerbar eine.

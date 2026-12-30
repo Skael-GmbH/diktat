@@ -70,11 +70,9 @@ struct Answer {
         return s
     }
 
-    private static let promptKeys = words(Transcriber.prompt).map(\.key)
-
     /// Bei Stille liest die Cloud den Prompt vor.
     private static func withoutEcho(_ s: String) -> String {
-        let w = words(s), least = min(6, max(4, w.count))
+        let w = words(s), least = min(6, max(4, w.count)), promptKeys = words(Transcriber.prompt).map(\.key)
         for i in w.indices where i + least <= w.count {
             var longest = 0
             for p in promptKeys.indices {

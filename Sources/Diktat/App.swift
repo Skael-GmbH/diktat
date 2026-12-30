@@ -20,6 +20,7 @@ final class App: NSObject, NSApplicationDelegate {
                           let since = Date(); let keys = App.keysPressed(), touched = Paster.touched(); let awake: NSObjectProtocol }
     private var live: Live?
     private var jobs: [String: [Task<Void, Never>]] = [:]    // je Aufnahme ihre laufenden Abschnitte
+    private var edits: Task<Void, Never>?                        // sieht nach dem Einfuegen, ob jemand Namen verbessert
     private var pending: Set<String> = []                     // gestoppt, Text noch nicht fertig
     private var delivery: Task<Void, Never>?                  // Einfuegen streng nacheinander
     private var hindrances: [Hindrance] = []
@@ -362,7 +363,7 @@ final class App: NSObject, NSApplicationDelegate {
         var notice: NotchNotice
         switch await Paster.deliver(rec.text, begun: begun) {
         case .pasted:
-            Health.count(.eingefuegt)
+            Health.count(.eingefuegt); watchEdits(rec.text)
             guard rec.gap != nil else { return true }
             notice = .init(tone: .good, symbol: "checkmark", title: "Eingefügt")
         case .clipboard(let why):
@@ -380,6 +381,18 @@ final class App: NSObject, NSApplicationDelegate {
         }
         notch.notify(notice)
         return false
+    }
+
+    /// Verbessert jemand im eingefuegten Text einen Namen, merkt sich Diktat die Schreibweise. Nichts davon verlaesst den Mac.
+    private func watchEdits(_ text: String) {
+        edits?.cancel()
+        edits = Task {
+            let sure = await Paster.corrections(of: text) { live == nil }
+            guard !Task.isCancelled, let new = try? Words.remember(sure), !new.isEmpty else { return }
+            Log.write("Schreibweisen gelernt: \(new.count)")
+            notch.notify(.init(tone: .good, symbol: "character.book.closed.fill", title: "Gemerkt: \(new.map(\.right).joined(separator: ", "))",
+                               detail: new.compactMap(\.wrong).first.map { "Ab jetzt statt „\($0)“." }, action: ("Vergessen", { try? Words.forget(new) })))
+        }
     }
 
     private func trouble(_ t: Recorder.Trouble) {
