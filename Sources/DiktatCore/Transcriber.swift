@@ -2,7 +2,7 @@ import AVFoundation
 import Network
 import os
 
-public enum Engine: String { case cloud = "OpenRouter", local = "lokal" }
+public enum Engine: String { case cloud = "OpenRouter", local = "lokal", ear = "Mac" }    // lokal: whisper, das alte Modell
 
 public struct Transcript {
     public var text: String
@@ -20,11 +20,12 @@ struct TranscriberError: LocalizedError {
     var errorDescription: String? { reason }
 }
 
-/// Audio zu Text: Cloud zuerst, der Mac selbst als Netz darunter. Im Leerlauf laeuft hier nichts.
+/// Audio zu Text: der Mac zuerst, die Cloud, wenn er unsicher ist, haengt oder das Modell fehlt.
 public final class Transcriber: @unchecked Sendable {
     /// Weniger Sprache gilt als Versehen, dafuer wird niemand gefragt. Gemessen: "Top." 0,16 s, ein Klick 0,04 s.
     public static let leastVoiced = 0.12
     public static func tidy(_ s: String) -> String { Answer.tidy(s) }
+    public static func fluent(_ s: String) -> String { Answer.fluent(s) }
     public static func tidy(names: String, _ s: String) -> String { Answer.tidy(s, names: names) }
     static let hedge = 5.0     // so lange hat die Cloud allein Zeit
     static let tries = 4
@@ -68,6 +69,7 @@ public final class Transcriber: @unchecked Sendable {
     }
     private static let keyFile = env["DIKTAT_KEY_FILE"].map { URL(fileURLWithPath: $0) } ?? Paths.key
 
+    public let ear = Ear()
     private let monitor: NWPathMonitor
     private let state = OSAllocatedUnfairLock(initialState: (online: true, noCredit: false))
     private let whisperBusy = OSAllocatedUnfairLock(initialState: false)
@@ -114,7 +116,17 @@ public final class Transcriber: @unchecked Sendable {
         // Einzelne Woerter ohne Vorlauf versteht die Cloud falsch ("Passt." wurde "Hast"), mit einer halben Sekunde Stille richtig.
         let edge = Data(count: seconds < 2 ? Wav.bytesPerSecond / 2 : 0), audio = edge + pcm + edge
         let flat = Answer.isFlat(pcm)
-        var answers: [Engine: Answer] = [:], errors: [Engine: TranscriberError] = [:]
+        func done(_ best: Answer) -> Transcript {
+            Log.write(String(format: "%@: %d Wörter aus %.1f s Audio in %.2f s", best.engine.rawValue, best.keys.count, seconds, -started.timeIntervalSinceNow))
+            return Transcript(text: Words.current.apply(Answer.fluent(best.text)), engine: best.engine)
+        }
+        var answers: [Engine: Answer] = [:], errors: [Engine: TranscriberError] = [:], quick: Answer?
+        if online ? ear.ready && !sure : Ear.installed, let raw = try? await ear.hear(pcm, limit: 1.5 + seconds / 20, patient: !online) {
+            let answer = Answer(raw, engine: .ear, voiced: voiced, flat: flat, heard: Self.hearsVoice(pcm))
+            if !answer.doubtful { return done(answer) }
+            Log.write("Mac: Antwort zweifelhaft (\(answer.keys.count) Wörter, \(Int(voiced)) s Sprache)")
+            quick = answer
+        }
 
         try await withThrowingTaskGroup(of: Event.self) { group in
             defer { group.cancelAll() }
@@ -133,6 +145,7 @@ public final class Transcriber: @unchecked Sendable {
             func timer(_ after: Double, _ event: Event) {
                 group.addTask { try await Task.sleep(for: .seconds(after)); return event }
             }
+            let nobody = quick?.text.isEmpty    // hoert der Mac auch nichts, genuegt eine Antwort
             func askCloud(after pause: Double = 0) {
                 // Gesamtgrenze, damit auch ohne lokales Modell nichts ewig haengt.
                 let left = started.addingTimeInterval(30 + 2 * seconds).timeIntervalSinceNow - pause
@@ -140,7 +153,7 @@ public final class Transcriber: @unchecked Sendable {
                 cloudTries += 1
                 ask(.cloud, after: pause) {
                     let text = try await self.cloud(audio, limit: min(left, 15 + seconds))
-                    guard !text.contains(where: \.isLetter) else { return text }
+                    guard !text.contains(where: \.isLetter), nobody != true else { return text }
                     // Die Namensliste macht das Modell bei kurzem, schlechtem Ton zu streng: einmal ohne nachfragen. Aus Laerm wird auch so kein Text.
                     return (try? await self.cloud(audio, limit: min(left, 15 + seconds), named: false)) ?? text
                 }
@@ -148,15 +161,16 @@ public final class Transcriber: @unchecked Sendable {
             func askLocal() {
                 guard !localAsked else { return }
                 localAsked = true
-                guard Self.hasLocal else { errors[.local] = TranscriberError(reason: "Modell fehlt"); return }
+                if quick != nil { answers[.ear] = quick; return }
+                guard Self.hasWhisper else { errors[.local] = TranscriberError(reason: "Modell fehlt"); return }
                 ask(.local) { try await self.local(audio, limit: 30 + 2 * seconds) }
             }
 
-            if online || !Self.hasLocal { askCloud(); timer(Self.hedge, .hedge) } else { askLocal() }
+            if online || quick == nil && !Self.hasWhisper { askCloud(); timer(quick == nil ? Self.hedge : 2, .hedge) } else { askLocal() }
 
             while running > 0, let event = try await group.next() {
                 switch event {
-                case .hedge: askLocal()
+                case .hedge: askLocal(); if quick?.text.isEmpty == false { return }
                 case .enough: return
                 case .text(let engine, let raw):
                     running -= 1
@@ -172,6 +186,7 @@ public final class Transcriber: @unchecked Sendable {
                     Log.write("\(engine.rawValue): \(error.reason)")
                     if engine == .cloud {
                         askLocal()
+                        if quick?.text.isEmpty == false { return }
                         if error.retry { askCloud(after: max(pow(2, Double(cloudTries - 1)), min(error.wait, 10))) }
                     }
                 }
@@ -179,12 +194,11 @@ public final class Transcriber: @unchecked Sendable {
         }
 
         try Task.checkCancellation()
-        guard let best = Answer.best(cloud: answers[.cloud], local: answers[.local]) else {
+        guard let best = Answer.best(cloud: answers[.cloud], local: answers[.ear] ?? answers[.local]) else {
             let why = [Engine.cloud, .local].compactMap { e in errors[e].map { "\(e == .cloud ? "OpenRouter" : "Lokal"): \($0.reason)" } }
             throw TranscriberError(reason: why.joined(separator: ". "))
         }
-        Log.write(String(format: "%@: %d Wörter aus %.1f s Audio in %.1f s", best.engine.rawValue, best.keys.count, seconds, -started.timeIntervalSinceNow))
-        return Transcript(text: Words.current.apply(best.text), engine: best.engine)
+        return done(best)
     }
 
     /// Bricht `work` nach `limit` Sekunden ab.
@@ -291,7 +305,8 @@ public final class Transcriber: @unchecked Sendable {
 
     // MARK: Lokal
 
-    public static var hasLocal: Bool {
+    public static var hasLocal: Bool { Ear.installed || hasWhisper }
+    private static var hasWhisper: Bool {
         FileManager.default.isExecutableFile(atPath: whisper.path) && FileManager.default.fileExists(atPath: Paths.model.path)
     }
 

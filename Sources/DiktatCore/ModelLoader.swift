@@ -1,18 +1,14 @@
 import CryptoKit
 import Foundation
 
-/// Holt das lokale Modell von Hugging Face. Es wird erst benutzt, wenn die Pruefsumme stimmt.
+/// Laedt eine grosse Datei. Sie kommt erst an ihren Platz, wenn die Pruefsumme stimmt.
 public enum ModelLoader {
-    static let source = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin")!
-    static let sha256 = "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1"
-
-    public static func load(from url: URL? = nil, to target: URL? = nil, sha: String? = nil, progress: @escaping @Sendable (Double) -> Void) async throws {
-        let target = target ?? Paths.model
+    public static func load(from url: URL, to target: URL, sha: String, progress: @escaping @Sendable (Double) -> Void) async throws {
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         let session = URLSession(configuration: .ephemeral); defer { session.finishTasksAndInvalidate() }
         let file: URL = try await withCheckedThrowingContinuation { done in
             let part = target.appendingPathExtension("teil")
-            let task = session.downloadTask(with: url ?? source) { temp, response, error in
+            let task = session.downloadTask(with: url) { temp, response, error in
                 do {
                     guard let temp, error == nil, (response as? HTTPURLResponse).map({ $0.statusCode == 200 }) ?? true else { throw error ?? TranscriberError(reason: "Laden abgebrochen") }
                     try? FileManager.default.removeItem(at: part)
@@ -30,7 +26,7 @@ public enum ModelLoader {
         let handle = try FileHandle(forReadingFrom: file); defer { try? handle.close() }
         var hash = SHA256()
         while let block = try autoreleasepool(invoking: { try handle.read(upToCount: 4 << 20) }), !block.isEmpty { hash.update(data: block) }
-        guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == sha ?? sha256 else {
+        guard hash.finalize().map({ String(format: "%02x", $0) }).joined() == sha else {
             try? FileManager.default.removeItem(at: file)
             throw TranscriberError(reason: "Die geladene Datei ist beschädigt. Versuch es nochmal.")
         }

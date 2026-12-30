@@ -19,11 +19,12 @@ struct Answer {
         text = keys.isEmpty ? "" : clean
         self.engine = engine
         invented = !keys.isEmpty && (flat || Double(keys.count) > 5 * voiced + 3) && !(engine == .cloud && heard())
-        filler = engine == .local && (Self.fillers.contains(keys.joined(separator: " ")) || keys.count == 1 && keys[0].hasPrefix("www"))
+        filler = engine != .cloud && (Self.fillers.contains(keys.joined(separator: " ")) || keys.count == 1 && keys[0].hasPrefix("www"))
         nothing = filler && !heard()
         // Leer ist glaubhaft, wenn auch die Erkennung niemanden hoert: dann muss das lokale Modell nicht anlaufen.
         // Sonst sind 2,5 bis 4 Woerter je Sekunde Sprache normal.
-        let short = keys.isEmpty ? engine == .local || heard() : voiced >= 2 && Double(keys.count) < voiced * (voiced >= 10 ? 1.2 : 0.7)
+        // Das schnelle Modell hoert in Klicks und Atmen gern "Hallo?" oder "Okay.": Bei so wenig fragt es nach.
+        let short = engine == .ear && (1...2).contains(keys.count) && voiced < 1 || (keys.isEmpty ? engine == .local || heard() : voiced >= 2 && Double(keys.count) < voiced * (voiced >= 10 ? 1.2 : 0.7))
         doubtful = clean != given || short || invented || filler
     }
 
@@ -44,6 +45,21 @@ struct Answer {
         return clean.replacingOccurrences(of: #"\b(Scale|Skale|Skail|Skayl|Skäl|Skel)([ -]?)(OS|GmbH|API)\b"#, with: "Skael$2$3", options: .regularExpression)
     }
 
+    /// Ohne "ähm". Das Modell auf dem Mac laesst es von selbst weg, die Cloud schreibt es mit.
+    static func fluent(_ s: String) -> String {
+        let um = #"(?i:äh+m*|öh+m*|ehm)(?![\p{L}\p{N}-])"#
+        var out = s.replacingOccurrences(of: #", "# + um + #"(?=[,.!?])"#, with: "", options: .regularExpression)    // "ja, ähm, dann" behaelt ein Komma
+        out = out.replacingOccurrences(of: #"(?<![\p{L}\p{N}-])"# + um + #"[,.…]* ?"#, with: "", options: .regularExpression)
+        guard out != s else { return s }
+        out = out.trimmingCharacters(in: .whitespaces)
+        guard out.contains(where: \.isLetter) else { return s }    // wer nur "Ähm" sagt, bekommt es
+        // Stand es am Satzanfang, beginnt der Satz jetzt beim naechsten Wort.
+        for match in s.matches(of: try! Regex(#"(?:^|[.!?] )"# + um + #"[,.…]* (\p{Ll}\p{L}*)"#)) {
+            guard let word = match.output[1].substring, let place = out.range(of: #"(^|[.!?] )"# + word + #"(?!\p{L})"#, options: .regularExpression) else { continue }
+            let i = out.index(place.upperBound, offsetBy: -word.count); out.replaceSubrange(i...i, with: out[i].uppercased())
+        }
+        return out
+    }
     static let fillers: Set = ["vielen dank", "danke", "tschüss", "amen", "musik", "applaus", "you", "thank you", "bis zum nächsten mal"]
 
     private static func words(_ s: String) -> [(key: String, range: Range<String.Index>)] {

@@ -9,13 +9,15 @@ import SwiftUI
 enum SelfTest {
     static func run(_ args: [String]) -> Never {
         switch args[0] {
-        case "--test": steps(); gestures(); segments(); spellings(); voice(); MainActor.assumeIsolated { history() }; 
+        case "--test": ear(); steps(); gestures(); segments(); spellings(); voice(); MainActor.assumeIsolated { history() }; 
             for (before, follows, gap) in [("n", false, true), (".", false, true), ("?", false, true), ("“", false, true), ("7", false, true), (nil, false, false), (" ", false, false), ("\u{a0}", false, false), ("\n", false, false),
                                            ("(", false, false), ("„", false, false), ("/", false, false), ("@", false, false), ("❯", false, false), (nil, true, true)] as [(Character?, Bool, Bool)] {
                 check(Paster.needsGap(after: before, follows: follows) == gap, "Leerzeichen nach \(before.map(String.init) ?? "nichts")")
             }
             Autostart.returnAfterUpdate(); print("ok"); exit(0)
         case "--probe": probe(args)
+        case "--messen" where args.count == 2: measure(URL(fileURLWithPath: args[1]))
+        case "--laden": Task.detached { do { try await Ear.install { _ in }; print("geladen"); exit(0) } catch { print("FEHLER: \(error.localizedDescription)"); exit(1) } }; dispatchMain()
         case "--autostart" where args.count == 2: MainActor.assumeIsolated { Autostart.set(args[1] == "an") { true }; RunLoop.main.run(until: Date().addingTimeInterval(8)) }; exit(0)
         // Nacheinander in die vorderste App, „#36“ drueckt dazwischen Enter, „kalt“ vorweg weckt sie nicht: bilder/leerzeichen.sh prueft, was dort steht.
         case "--einfuegen": MainActor.assumeIsolated { deliver(Array(args.dropFirst())) }
@@ -177,6 +179,34 @@ enum SelfTest {
         check((silent.finish(total: 5)?.voiced ?? 1) < 0.25, "Stille ist keine Sprache")
     }
 
+    /// Das Modell auf dem Mac darf haengen und abstuerzen, wie es will: Es gibt dann zuegig keine Antwort, und beim naechsten Mal ist es wieder da.
+    private static func ear() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ohr-\(getpid())"), file = dir.appendingPathComponent("ohr"), mode = dir.appendingPathComponent("modus")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
+        try? """
+        #!/usr/bin/perl
+        $| = 1; print pack("V", 0); while (read(STDIN, $h, 4) == 4) { $n = unpack("V", $h); read(STDIN, $d, $n); open(F, "\(mode.path)"); $m = <F>; close F;
+          if ($m =~ /haengt/) { sleep 60 } elsif ($m =~ /stirbt/) { exit 3 } elsif ($m =~ /kann nicht/) { print pack("V", 0xFFFFFFFF) } else { $t = "gehört " . length $d; print pack("V", length $t), $t } }
+        """.write(to: file, atomically: true, encoding: .utf8)
+        chmod(file.path, 0o755); setenv("DIKTAT_OHR", dir.path, 1)
+        let ear = Ear(), pcm = Data(count: 200_000)
+        func ready() -> Bool { ear.warm(); for _ in 0..<100 where !ear.ready { usleep(50_000) }; return ear.ready }
+        func hear(_ how: String) -> (String?, Double) {
+            try? how.write(to: mode, atomically: true, encoding: .utf8)
+            let began = Date(), done = DispatchSemaphore(value: 0); var text: String?
+            Task.detached { text = try? await ear.hear(pcm, limit: 0.5); done.signal() }; done.wait()
+            return (text, -began.timeIntervalSinceNow)
+        }
+        check(hear("gut").0 == nil, "Mac-Modell: vor dem Laden sofort weiter zur Cloud")
+        check(ready() && hear("gut").0 == "gehört 200000" && hear("gut").0 == "gehört 200000", "Mac-Modell antwortet")
+        for how in ["haengt", "stirbt", "kann nicht"] {
+            let (text, took) = hear(how); check(text == nil && took < 1.5, "Mac-Modell \(how): keine Antwort nach \(took) s")
+            check(ready() && hear("gut").0 == "gehört 200000", "Mac-Modell \(how): danach wieder da")
+        }
+        for _ in 0..<3 { _ = ready(); _ = hear("stirbt") }
+        check(!ready(), "Mac-Modell: nach drei Abstuerzen in Folge bleibt es aus")
+    }
+
     /// Einmal verbessert, fuer immer gemerkt. Umformuliertes darf dagegen nie zur Regel werden.
     private static func spellings() {
         let words: Set = ["next", "go", "gmbh", "schmitt", "board", "cloud", "code", "whisper", "flow", "haus", "maus", "das", "ist", "heute", "morgen", "brief", "plan", "straße", "schmidt", "wetter"]
@@ -190,6 +220,9 @@ enum SelfTest {
         for (a, b) in [("Das Haus ist heute gut.", "Die Maus ist morgen gut."), ("das ist gut", "Das ist gut"), ("Wir gehen morgen hin.", "Wir fahren morgen hin."), ("Guten Tag zusammen", ""), ("Das ist ein Tset hier.", "Das ist ein Test hier."),
                        ("Ich komme heute", "Ich komme heute mit NXTGO"), ("Eins zwei drei vier fünf", "Ganz anderer Text steht jetzt hier drin"), ("Der Plan ist gut", "Der Brief ist gut")] {
             check(learn(a, b).filter { !$0.hasPrefix(">Test") }.isEmpty, "keine Schreibweise: \(a) -> \(b): \(learn(a, b))")
+        }
+        for (a, b) in [("Ähm, ja.", "Ja."), ("Ja, ähm, dann machen wir das.", "Ja, dann machen wir das."), ("Das ist, äh, gut.", "Das ist, gut."), ("Das ist äh gut. Ähm, und dann?", "Das ist gut. Und dann?"), ("Ähm", "Ähm"), ("Die Ähre und die Höhe", "Die Ähre und die Höhe"), ("Genau, ähm.", "Genau.")] {
+            check(Transcriber.fluent(a) == b, "ohne Ähm: \(a) -> \(Transcriber.fluent(a))")
         }
         let list = Words("Skael\nNext Go = NXTGO\n\nSchmitt Board = Schmidt Board\nC# = C#\n")
         check(list.apply("next go, Next-Go und nextgo. Aber nextgold nicht. Schmitt  Board") == "NXTGO, NXTGO und NXTGO. Aber nextgold nicht. Schmitt  Board", "Regeln: \(list.apply("next go, Next-Go und nextgo. Aber nextgold nicht. Schmitt  Board"))")
@@ -317,6 +350,25 @@ enum SelfTest {
         check(JSONSerialization.isValidJSONObject(Health.state(hurdles: ["x"], copies: true)), "Zustand laesst sich verschicken")
         store.remove(store.items[1])
         check(ClipStore(dir).items.count == 2 && (try? String(contentsOf: dir.appendingPathComponent("verlauf.jsonl"), encoding: .utf8).contains("eins")) == false, "Geloeschtes ist weg")
+    }
+
+    /// Alle Abschnitte eines Ordners mit Aufnahmen noch einmal, wie beim Diktieren: je Zeile Weg, Dauer, alter und neuer Text.
+    private static func measure(_ root: URL) -> Never {
+        Task.detached {
+            let transcriber = Transcriber(); transcriber.ear.warm()
+            for _ in 0..<600 where !transcriber.ear.ready { try? await Task.sleep(for: .milliseconds(100)) }
+            for dir in ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []).sorted(by: { $0.path < $1.path }) {
+                guard let data = try? Data(contentsOf: dir.appendingPathComponent("meta.json")), let rec = try? JSONDecoder().decode(Recording.self, from: data) else { continue }
+                for seg in rec.segments {
+                    guard let pcm = try? Wav.pcm(dir.appendingPathComponent("audio.wav"), from: seg.start, to: seg.end) else { continue }
+                    let began = Date(), now = try? await transcriber.transcribe(pcm, voiced: seg.voiced), took = -began.timeIntervalSinceNow
+                    let row: [String: Any] = ["s": seg.end - seg.start, "stimme": seg.voiced, "wolke": seg.text ?? "", "engine": seg.engine ?? "", "neu": ["ms": took * 1000, "t": now?.text ?? "FEHLER", "weg": now?.engine.rawValue ?? ""]]
+                    print(String(decoding: (try? JSONSerialization.data(withJSONObject: row)) ?? Data(), as: UTF8.self))
+                }
+            }
+            exit(0)
+        }
+        dispatchMain()
     }
 
     private static func probe(_ args: [String]) -> Never {

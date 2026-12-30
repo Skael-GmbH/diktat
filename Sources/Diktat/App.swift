@@ -94,7 +94,7 @@ final class App: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.refresh(deep: true, force: true); self?.clips.prune(); self?.reportHealth(); self?.updater.check(); self?.fetchModel(); if Setup.done { self?.becomeService() } }
         }
         hourly?.tolerance = 600
-        Log.write("gestartet, \(store.items.count) Aufnahmen")
+        Log.write("gestartet, \(store.items.count) Aufnahmen"); transcriber.ear.warm()
     }
 
     /// Eingerichtet: ab jetzt als Dienst, und fuer unterwegs ohne Netz kommt das lokale Modell nach.
@@ -122,7 +122,7 @@ final class App: NSObject, NSApplicationDelegate {
     private func reportHealth() { Health.send(transcriber, Health.state(hurdles: status.hurdles.map(\.title), copies: remembersCopies)) }
 
     private func fetchModel() {
-        guard Setup.done, !Transcriber.hasLocal, !transcriber.metered, transcriber.online,
+        guard Setup.done, !Ear.installed, !transcriber.metered, transcriber.online,
               (try? Paths.base.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0 > 10_000_000_000 else { return }
         loadModel(quiet: true)
     }
@@ -221,6 +221,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     private func start() {
         guard live == nil else { return }
+        transcriber.ear.warm()
         thefts = 0; if rival?.steals == true { rival = nil }    // die Taste kommt an
         refresh(deep: false, quiet: true)
         if let hurdle = status.hurdles.first(where: \.blocking) {
@@ -609,10 +610,11 @@ final class App: NSObject, NSApplicationDelegate {
         loading = "Lädt …"; apply(quiet: true)
         Task {
             do {
-                try await ModelLoader.load { [weak self] part in
+                try await Ear.install { [weak self] part in
                     DispatchQueue.main.async { MainActor.assumeIsolated { self?.loading = "Lädt, \(Int(part * 100)) %"; self?.apply(quiet: true) } }
                 }
-                if !quiet { notch.notify(.init(tone: .good, symbol: "checkmark", title: "Lokales Modell ist da", detail: "Diktat geht jetzt auch ohne Netz.")) }
+                transcriber.ear.warm()
+                if !quiet { notch.notify(.init(tone: .good, symbol: "checkmark", title: "Lokales Modell ist da", detail: "Diktat ist jetzt schneller und geht auch ohne Netz.")) }
             } catch {
                 Log.write("Modell laden: \(error.localizedDescription)")
                 if !quiet { notch.notify(.init(tone: .warn, symbol: "exclamationmark.triangle.fill", title: "Modell nicht geladen", detail: error.localizedDescription)) }
