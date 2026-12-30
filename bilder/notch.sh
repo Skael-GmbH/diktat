@@ -34,13 +34,15 @@ zeig() { echo "   $1: $(pgrep -x Diktat | tr '\n' ' ')Dienst: $(launchctl print 
 # offen <Name> <mal>: Laesst sich das laufende Diktat oeffnen, wie per Doppelklick? Alle 5 Sekunden ein Versuch
 offen() { f=0; for i in $(seq "$2"); do e=$(t 15 open /Applications/Diktat.app 2>&1) || { f=$((f + 1)); echo "   $1, Versuch $i: $(echo "$e" | tail -1 | cut -c1-120)"; }; sleep 5; done; [ $f = 0 ] && echo "ok: $1 geoeffnet" || { echo "FEHLER: $1, $f von $2 mal"; schlecht=1; }; }
 hinweis() { for i in $(seq 25); do [ "$(defaults read de.skael.diktat autostartErklaert 2>/dev/null)" = 1 ] && { sleep 1; return 0; }; sleep 2; done; return 1; }    # steht erst, wenn der Hinweis kommt
+# Mitte der Notch: Ein zweiter Bildschirm kann den ersten breiter machen, dann stimmt B nicht mehr
+mitte() { m=$(/tmp/fenster liste | grep Diktat | awk -F'|' '{split($3, a, " "); if (a[1] > 20 && a[5] < 200) print int(a[2] + a[4] / 2)}' | head -1); echo ${m:-$((B / 2 - 1))}; }
 # Solange eine Meldung steht, muss die Notch auch aufgehen, wenn die Maus in der Reihe ueber dem Bildschirmrand liegt
-am_rand() { /tmp/fenster maus 100 700; sleep 1.2; z=$(hoehe); /tmp/fenster maus $((B / 2 - 1)) -1; sleep 1.5; h=$(hoehe); bild "$1"; echo "   $1: $z -> $h,$(/tmp/fenster unter | head -1)"; [ "${z:-0}" -gt 40 ] && [ "${h:-0}" -gt 150 ]; }
+am_rand() { /tmp/fenster maus 100 700; sleep 1.2; z=$(hoehe); /tmp/fenster maus $(mitte) -1; sleep 1.5; h=$(hoehe); bild "$1"; echo "   $1: $z -> $h,$(/tmp/fenster unter | head -1)"; [ "${z:-0}" -gt 40 ] && [ "${h:-0}" -gt 150 ]; }
 if [ "$1" = rand ]; then    # erst das Release, dann der Stand aus dem Repo, hier gebaut: so laesst sich eine Korrektur ohne neues Release pruefen
   clang -fno-objc-arc -w -framework Cocoa "$H/zweit.m" -o /tmp/zweit || exit 1
   # Nach dem Start steht erst eine andere Meldung: einmal ansehen, dann kommt der Hinweis. Einmal mit einem Bildschirm, einmal mit zweien.
   probe() { gut=0; for b in allein zwei; do Z=; [ $b = zwei ] && { /tmp/zweit 1920 1080 90 rechts & Z=$!; sleep 5; }
-      weg; defaults delete de.skael.diktat autostartErklaert 2>/dev/null; launchctl kickstart -k "gui/$(id -u)/de.skael.diktat"; sleep 7; hin; weg
+      /tmp/fenster maus 100 700; defaults delete de.skael.diktat autostartErklaert 2>/dev/null; launchctl kickstart -k "gui/$(id -u)/de.skael.diktat"; sleep 7; /tmp/fenster maus $(mitte) 0; sleep 1.5; /tmp/fenster maus 100 700; sleep 1.5
       hinweis || echo "   $1-$b: Hinweis kam nicht"; am_rand "$1-$b" && gut=$((gut + 1)) || echo "   $1-$b: bleibt zu"
       sleep 1.5; echo "   $1-$b, 1,5 s spaeter: $(hoehe)"; [ -z "$Z" ] || { kill $Z; sleep 3; }; done; [ $gut = 2 ]; }
   probe Release
