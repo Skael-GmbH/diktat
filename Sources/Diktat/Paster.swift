@@ -27,9 +27,7 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
     /// Nacheinander aufrufen: ein zweiter Text darf die Zwischenablage nicht tauschen, bevor der erste im Feld ist.
     /// `begun`: Stand von `touched()`, als dieses Diktat anfing.
     static func deliver(_ text: String, begun: UInt32) async -> Delivery {
-        // Ob der vorige Text ankam, war nicht zu sehen: Eine traege App holt ihn vielleicht erst jetzt ab und bekaeme sonst diesen.
-        if let unseen, case let rest = 1 + unseen.timeIntervalSinceNow, rest > 0 { try? await Task.sleep(for: .seconds(min(rest, 1))) }
-        unseen = nil
+        await fetched()
         let front = NSWorkspace.shared.frontmostApplication, pid = front?.processIdentifier ?? 0
         var field = FieldState()
         let follows = last.map { $0.pid == pid && begun <= $0.touched } ?? false
@@ -62,7 +60,19 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
     /// Wohin das letzte Diktat ging. Hat bis zum naechsten niemand getippt oder geklickt, steht der Cursor noch direkt dahinter. Das gilt
     /// auch in Terminals, die ihren Text nicht verraten. Verglichen wird mit dem Anfang des naechsten: Fn selbst zaehlt beim Loslassen als Taste.
     private static var last: (pid: pid_t, touched: UInt32)?
-    private static var unseen: Date?
+    /// Eingefuegt, aber nicht zu sehen, ob es ankam.
+    private static var unseen: (pid: pid_t, at: Date)?
+
+    /// Haengt die App, holt sie den vorigen Text erst spaeter aus der Zwischenablage und bekaeme sonst den neuen, den dann zweimal.
+    /// Darum warten, bis sie wieder antwortet, hoechstens 5 s.
+    private static func fetched() async {
+        guard let (pid, at) = unseen else { return }
+        unseen = nil
+        var hung = false
+        while -at.timeIntervalSinceNow < 5, kill(pid, 0) == 0, await onAX({ silent(pid) }) { hung = true; try? await Task.sleep(for: .seconds(0.05)) }
+        let rest = max(hung ? 0.3 : 0, 1 + at.timeIntervalSinceNow)    // sie antwortet wieder: jetzt ist das Einfuegen dran
+        if rest > 0 { try? await Task.sleep(for: .seconds(min(rest, 1))) }
+    }
     nonisolated static func touched() -> UInt32 {
         [.keyDown, .leftMouseDown, .rightMouseDown].reduce(0) { $0 &+ CGEventSource.counterForEventType(.hidSystemState, eventType: $1) }
     }
@@ -86,7 +96,7 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
         pasteboard.addTypes([ClipStore.mine], owner: nil)    // steht schon als Diktat im Verlauf
         if let stop { return .clipboard(stop) }
         guard pressPaste() else { return .clipboard("Einfügen ließ sich nicht auslösen") }
-        unseen = Date()
+        unseen = (front?.processIdentifier ?? 0, Date())
 
         // Auch wenn die App nicht verraet, ob er ankam (Chrome, solange sein AX-Baum fehlt): dann eher ein Leerzeichen zu viel als zwei Saetze, die kleben.
         let pid = front?.processIdentifier ?? 0
@@ -203,6 +213,11 @@ private func limitWaiting() { AXUIElementSetMessagingTimeout(AXUIElementCreateSy
 private func refused(_ pid: pid_t) -> Bool {
     var value: CFTypeRef?
     return AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXRoleAttribute as CFString, &value) == .apiDisabled
+}
+
+private func silent(_ pid: pid_t) -> Bool {
+    var value: CFTypeRef?
+    return pid > 0 && AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXRoleAttribute as CFString, &value) == .cannotComplete
 }
 
 /// Systemweit zuerst: Spotlight und Raycast haben die Tastatur, ohne vorderste App zu sein.
