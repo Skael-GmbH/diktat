@@ -56,11 +56,12 @@ case "ax":    // ax <Name des Prozesses> <Muster> [druecken]
 case "taps":    // wer haengt in der Leitung der Tasten?
     var n: UInt32 = 0; CGGetEventTapList(0, nil, &n); var all = [CGEventTapInformation](repeating: .init(), count: Int(n)); CGGetEventTapList(n, &all, &n)
     for t in all { print("  tap", NSRunningApplication(processIdentifier: t.tappingProcess)?.localizedName ?? "\(t.tappingProcess)", t.options == .defaultTap ? "schluckt" : "liest", t.enabled ? "an" : "aus") }
-case "fn":      // Fn halten, so lange wie angegeben; mit einer Tastennummer dahinter wird die dabei gedrueckt
+case "fn":      // Fn halten, so lange wie angegeben; mit einer Tastennummer dahinter wird die dabei gedrueckt. Sagt, wie lange es wirklich war
+    var pressed = Date()
     for flags in [CGEventFlags.maskSecondaryFn, []] {
         let e = CGEvent(keyboardEventSource: nil, virtualKey: 63, keyDown: flags != [])!; e.type = .flagsChanged; e.flags = flags; e.post(tap: .cghidEventTap)
         if flags != [], a.count > 3 { for down in [true, false] { let k = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[3])!, keyDown: down)!; k.flags = flags; k.post(tap: .cghidEventTap) } }
-        if flags != [] { Thread.sleep(forTimeInterval: Double(a[2])!) }
+        if flags != [] { pressed = Date(); Thread.sleep(forTimeInterval: Double(a[2])!) } else { print(String(format: "%.2f", -pressed.timeIntervalSinceNow)) }
     }
 case "fern":    // fern <Text> <Sekunden>: kopiert wie ein iPhone, der Inhalt kommt erst nach so vielen Sekunden
     final class Fern: NSObject, NSPasteboardItemDataProvider {
