@@ -27,6 +27,9 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
     /// Nacheinander aufrufen: ein zweiter Text darf die Zwischenablage nicht tauschen, bevor der erste im Feld ist.
     /// `begun`: Stand von `touched()`, als dieses Diktat anfing.
     static func deliver(_ text: String, begun: UInt32) async -> Delivery {
+        // Ob der vorige Text ankam, war nicht zu sehen: Eine traege App holt ihn vielleicht erst jetzt ab und bekaeme sonst diesen.
+        if let unseen, case let rest = 1 + unseen.timeIntervalSinceNow, rest > 0 { try? await Task.sleep(for: .seconds(min(rest, 1))) }
+        unseen = nil
         let front = NSWorkspace.shared.frontmostApplication, pid = front?.processIdentifier ?? 0
         var field = FieldState()
         let follows = last.map { $0.pid == pid && begun <= $0.touched } ?? false
@@ -59,6 +62,7 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
     /// Wohin das letzte Diktat ging. Hat bis zum naechsten niemand getippt oder geklickt, steht der Cursor noch direkt dahinter. Das gilt
     /// auch in Terminals, die ihren Text nicht verraten. Verglichen wird mit dem Anfang des naechsten: Fn selbst zaehlt beim Loslassen als Taste.
     private static var last: (pid: pid_t, touched: UInt32)?
+    private static var unseen: Date?
     nonisolated static func touched() -> UInt32 {
         [.keyDown, .leftMouseDown, .rightMouseDown].reduce(0) { $0 &+ CGEventSource.counterForEventType(.hidSystemState, eventType: $1) }
     }
@@ -82,6 +86,7 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
         pasteboard.addTypes([ClipStore.mine], owner: nil)    // steht schon als Diktat im Verlauf
         if let stop { return .clipboard(stop) }
         guard pressPaste() else { return .clipboard("Einfügen ließ sich nicht auslösen") }
+        unseen = Date()
 
         // Auch wenn die App nicht verraet, ob er ankam (Chrome, solange sein AX-Baum fehlt): dann eher ein Leerzeichen zu viel als zwei Saetze, die kleben.
         let pid = front?.processIdentifier ?? 0
@@ -92,6 +97,7 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
             try? await Task.sleep(nanoseconds: 50_000_000)
             let after = await onAX { state(field) }, look = judge(text, before, after), waited = Date().timeIntervalSince(start)
             // Terminals verraten nie, was ankam: da nicht laenger warten. Ein unveraendertes Feld bekommt eine ganze Sekunde.
+            if look == .arrived { unseen = nil }
             if look == .arrived || waited > (look == .unsure ? 0.35 : 1) {
                 if look != .unchanged { last = (pid, touched()) }
                 return verdict(look, before)

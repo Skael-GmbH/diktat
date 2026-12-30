@@ -10,6 +10,10 @@ folge=("Erster Satz." "Zweiter Satz." "Dritter." "#36" "Nach dem Umbruch." "#0" 
 sicht() { t 10 osascript -e "tell application \"System Events\" to tell process \"$1\" to get $2"; }
 : > /tmp/leer.txt; t 30 open -a TextEdit /tmp/leer.txt; sleep 4; fuege "${folge[@]}"
 soll TextEdit "$(sicht TextEdit 'value of text area 1 of scroll area 1 of window 1')" "$SATZ"; pkill -9 -x TextEdit
+# Eine App, die gerade haengt, holt sich den ersten Text erst, wenn der zweite schon fertig ist. Trotzdem muessen beide ankommen.
+: > /tmp/traege.txt; t 30 open -a TextEdit /tmp/traege.txt; sleep 4; pid=$(pgrep -x TextEdit); pbcopy < /dev/null; kill -STOP $pid
+( for i in $(seq 200); do [ "$(pbpaste)" = "Eins." ] && break; sleep 0.05; done; sleep 0.8; kill -CONT $pid ) & fuege "Eins." "Zwei."; sleep 2
+soll traege "$(sicht TextEdit 'value of text area 1 of scroll area 1 of window 1' | tr -d ' ')" "Eins.Zwei."; kill -CONT $pid; pkill -9 -x TextEdit
 xattr -dr com.apple.quarantine "/Applications/Google Chrome.app"    # sonst fragt macOS vor dem ersten Start
 # Nach Getipptem kein Leerzeichen: Was in Chrome vor dem Cursor steht, ist nicht verlaesslich. kalt: Es verraet noch gar nichts ueber seine Felder.
 for art in kalt textarea editor; do
