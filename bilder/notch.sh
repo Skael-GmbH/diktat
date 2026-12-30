@@ -81,11 +81,13 @@ if [ "$1" = update ]; then    # Kommt Diktat nach einem Update von selbst wieder
   bild eine-Minute-danach; zeig "eine Minute nach dem Update"; echo "   weg: $weg s, als Dienst abgeschossen: $(cat /tmp/abgeschossen 2>/dev/null | wc -l | tr -d " ") mal"; launchctl print "$L" | grep -E "path =|state =|runs|last exit|needs|LWCR" | head -8 | sed "s,^[[:space:]]*,   ,"; ls -t ~/Library/Logs/DiagnosticReports | grep -i diktat | head -3
   P=$(pgrep -x Diktat); [ "$(echo $P | wc -w | tr -d ' ')" = 1 ] && [ $weg -lt 15 ] && echo "ok: nach dem Update wieder da" || { echo "FEHLER: nach dem Update nicht da ($P, $weg s weg)"; schlecht=1; }
   [ -n "$P" ] && [ "$P" = "$(launchctl print "$L" | awk '/^\tpid = /{print $3}')" ] && echo "ok: laeuft als Dienst" || { echo "FEHLER: laeuft nicht als Dienst"; schlecht=1; }
+  # Der Hinweis kommt 20 s nach dem Start, sobald die Notch frei ist: erst die andere Meldung wegsehen, dann warten. Das Oeffnen unten naehme ihn sonst weg.
+  echo "   Hinweis schon vor dem Absturz: $(defaults read de.skael.diktat autostartErklaert 2>/dev/null || echo nein)"; defaults delete de.skael.diktat autostartErklaert 2>/dev/null
   pkill -9 -x Diktat; sleep 14; pgrep -x Diktat >/dev/null && echo "ok: nach einem Absturz wieder da" || { echo "FEHLER: nach einem Absturz weg"; schlecht=1; }
-  offen "Nach dem Update" 2
+  /tmp/fenster maus $(mitte) 0; sleep 1.5; /tmp/fenster maus 100 700; sleep 1.5
   hinweis && echo "ok: Hinweis zum Autostart kam" || { echo "FEHLER: Hinweis zum Autostart kam nicht"; schlecht=1; }
   am_rand hinweis-Maus-am-Rand && echo "ok: Maus am Rand oeffnet trotz Meldung" || { echo "FEHLER: Maus am Rand oeffnet nicht, solange eine Meldung steht"; schlecht=1; }
-  auf nach-dem-Update
+  offen "Nach dem Update" 2; auf nach-dem-Update
   tail -14 "$D/diktat.log"; exit $schlecht
 fi
 auf 0-vorher
