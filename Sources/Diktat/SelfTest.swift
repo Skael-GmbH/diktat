@@ -186,7 +186,7 @@ enum SelfTest {
         try? """
         #!/usr/bin/perl
         $| = 1; print pack("V", 0); while (read(STDIN, $h, 4) == 4) { $n = unpack("V", $h); read(STDIN, $d, $n); open(F, "\(mode.path)"); $m = <F>; close F;
-          if ($m =~ /haengt/) { sleep 60 } elsif ($m =~ /stirbt/) { exit 3 } elsif ($m =~ /kann nicht/) { print pack("V", 0xFFFFFFFF) } else { $t = "gehört " . length $d; print pack("V", length $t), $t } }
+          if ($m =~ /langsam/) { sleep 3 } if ($m =~ /haengt/) { sleep 60 } elsif ($m =~ /stirbt/) { exit 3 } elsif ($m =~ /kann nicht/) { print pack("V", 0xFFFFFFFF) } else { $t = $m =~ /kurz/ ? "Hallo?" : $m =~ /stumm/ ? "" : "gehört " . length $d; print pack("V", length $t), $t } }
         """.write(to: file, atomically: true, encoding: .utf8)
         chmod(file.path, 0o755); setenv("DIKTAT_OHR", dir.path, 1)
         let ear = Ear(), pcm = Data(count: 200_000)
@@ -202,6 +202,18 @@ enum SelfTest {
         for how in ["haengt", "stirbt", "kann nicht"] {
             let (text, took) = hear(how); check(text == nil && took < 1.5, "Mac-Modell \(how): keine Antwort nach \(took) s")
             check(ready() && hear("gut").0 == "gehört 200000", "Mac-Modell \(how): danach wieder da")
+        }
+        // Die ganze Kette mit toter Cloud: Auch ein langsamer Mac liefert, ein unsicherer ist besser als nichts, ein Absturz kostet nur diesen Versuch.
+        let key = dir.appendingPathComponent("schluessel"); try? ("dk_" + String(repeating: "P", count: 43)).write(to: key, atomically: true, encoding: .utf8)
+        setenv("DIKTAT_BASE_URL", "http://127.0.0.1:9", 1); setenv("DIKTAT_KEY_FILE", key.path, 1); setenv("DIKTAT_OHNE_WHISPER", "1", 1)
+        let whole = Transcriber(), noise = (0..<32_000).map { Int16(8000 * sin(Double($0) / 9) * ($0 % 8000 < 6000 ? 1 : 0.02)) }.withUnsafeBytes { Data($0) }
+        whole.ear.warm(); for _ in 0..<100 where !whole.ear.ready { usleep(50_000) }
+        for (how, voiced, want, most) in [("gut", 1.5, "gehört 64000", 0.6), ("langsam", 1.5, "gehört 64000", 4.0), ("kurz", 0.5, "Hallo?", 1.5), ("stirbt", 1.5, nil, 12), ("gut", 1.5, "gehört 64000", 0.6)] as [(String, Double, String?, Double)] {
+            for _ in 0..<100 where !whole.ear.ready { usleep(50_000) }
+            try? how.write(to: mode, atomically: true, encoding: .utf8)
+            let began = Date(), done = DispatchSemaphore(value: 0); var text: String?
+            Task.detached { text = try? await whole.transcribe(noise, voiced: voiced).text; done.signal() }; done.wait()
+            check(text == want && -began.timeIntervalSinceNow < most, "Kette ohne Cloud, Mac \(how): \(text ?? "nichts") nach \(-began.timeIntervalSinceNow) s")
         }
         for _ in 0..<3 { _ = ready(); _ = hear("stirbt") }
         check(!ready(), "Mac-Modell: nach drei Abstuerzen in Folge bleibt es aus")

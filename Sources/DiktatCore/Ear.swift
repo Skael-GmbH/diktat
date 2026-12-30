@@ -24,21 +24,28 @@ public final class Ear: @unchecked Sendable {
         queue.async { try? self.start() }
     }
 
-    /// `patient`: lieber auf das Laden warten als aufgeben, wenn es sonst keinen Weg gibt.
+    /// `patient`: lieber auf das Laden warten als aufgeben, wenn es sonst keinen Weg gibt. Wer abbricht, wartet nicht mehr, das Modell rechnet zu Ende.
     public func hear(_ pcm: Data, limit: Double, patient: Bool = false) async throws -> String {
-        try await withCheckedThrowingContinuation { done in
-            queue.async {
-                done.resume(with: Result {
-                    if patient { try self.start() } else if !self.ready { throw TranscriberError(reason: "noch nicht geladen") }
-                    let text = try self.within(limit) { out in
-                        try self.pipes?.into.write(contentsOf: withUnsafeBytes(of: UInt32(pcm.count)) { Data($0) } + pcm)
-                        return try Self.receive(out)
-                    }
-                    self.state.withLock { $0.failures = 0 }    // erst eine Antwort heisst gesund, nicht schon das Laden
-                    return text
-                })
+        let waiting = OSAllocatedUnfairLock<CheckedContinuation<String, Error>?>(initialState: nil)
+        @Sendable func finish(_ result: Result<String, Error>) { waiting.withLock { w in defer { w = nil }; return w }?.resume(with: result) }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { done in
+                waiting.withLock { $0 = done }
+                if Task.isCancelled { return finish(.failure(CancellationError())) }
+                queue.async {
+                    guard waiting.withLock({ $0 != nil }) else { return }    // schon abgebrochen, waehrend ein anderer Abschnitt dran war
+                    finish(Result {
+                        if patient { try self.start() } else if !self.ready { throw TranscriberError(reason: "noch nicht geladen") }
+                        let text = try self.within(limit) { out in
+                            try self.pipes?.into.write(contentsOf: withUnsafeBytes(of: UInt32(pcm.count)) { Data($0) } + pcm)
+                            return try Self.receive(out)
+                        }
+                        self.state.withLock { $0.failures = 0 }    // erst eine Antwort heisst gesund, nicht schon das Laden
+                        return text
+                    })
+                }
             }
-        }
+        } onCancel: { finish(.failure(CancellationError())) }
     }
 
     private func start() throws {
@@ -68,6 +75,7 @@ public final class Ear: @unchecked Sendable {
             let failures = state.withLock { s in s.ready = false; s.failures += 1; return s.failures }
             if process.isRunning { kill(process.processIdentifier, SIGKILL) }
             Log.write("Mac-Modell: \(error.localizedDescription)\(failures < 3 ? "" : ", bleibt bis zum naechsten Start aus")")
+            warm()    // gleich zurueck, nicht erst beim naechsten Fn
             throw error
         }
     }
