@@ -23,7 +23,7 @@ notch() { /tmp/fenster maus $((B / 2)) 300; sleep 1; vor=$(hoehe); /tmp/fenster 
 
 t 20 open $A; meldung "Erster Start mit open" 8; sleep 8; notch "Nach dem ersten Start"
 finder "Doppelklick, Diktat laeuft" $A; sleep 3; notch "Nach dem Doppelklick"
-pkill -x -TERM Diktat; sleep 3; pgrep -x Diktat >/dev/null && echo "Dienst hat sie neu gestartet"
+pkill -TERM -x Diktat; sleep 3; pgrep -x Diktat >/dev/null && echo "Dienst hat sie neu gestartet"
 launchctl kill TERM "gui/$(id -u)/de.skael.diktat" 2>/dev/null; sleep 1
 osascript -e 'tell application "Diktat" to quit' 2>/dev/null; sleep 2; echo "beendet: $(wer)"
 finder "Doppelklick, Diktat war beendet" $A 9; sleep 3; notch "Nach dem Neustart per Doppelklick"
