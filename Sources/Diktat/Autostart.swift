@@ -57,12 +57,15 @@ import ServiceManagement
     /// Wartet auf das Ende der alten und tut nichts, wenn dann keine neue daliegt. `set -m`: eigene Prozessgruppe, sonst raeumt launchd den Helfer mit ab.
     nonisolated static func returnAfterUpdate() {
         guard Bundle.main.bundlePath == Paths.base.appendingPathComponent("Update/Diktat.app").path else { return }
+        // Von macOS erfragt: Dienste aus SMAppService nennen ihr Programm in `ps` nur relativ („Contents/MacOS/Diktat“).
+        var path = [CChar](repeating: 0, count: 4096); proc_pidpath(getppid(), &path, UInt32(path.count))
+        let old = URL(fileURLWithPath: String(cString: path)).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let script = """
-        set -m; a=$(ps -o comm= -p $0); a=${a%/Contents/*}; (while kill -0 $0; do sleep 3; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep 1
-        [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$a/Contents/Info.plist")" = $1 ] || exit
-        pgrep -U $(id -u) -x Diktat || open -g "$a"; sleep 2; done) >/dev/null 2>&1 &
+        set -m; (while kill -0 $0; do sleep 3; done; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep 1
+        [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$2/Contents/Info.plist")" = $1 ] || exit
+        pgrep -U $(id -u) -x Diktat || open -g "$2"; sleep 2; done) >/dev/null 2>&1 &
         """
-        let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", script, "\(getppid())", "\(Updater.build)"]
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", script, "\(getppid())", "\(Updater.build)", old.path]
         try? p.run(); p.waitUntilExit()
     }
 
