@@ -63,6 +63,10 @@ final class App: NSObject, NSApplicationDelegate {
         AccessGuide.shared.beforeReset = { [weak self] in self?.fn.stop() }
         fn.onStolen = { [weak self] in self?.stolen() }
         fn.onLost = { [weak self] in Log.write("Freigabe weg, Tasten-Abgriff abgebaut"); self?.connectFn(); self?.refresh(deep: false) }
+        if UserDefaults.standard.bool(forKey: "geradeAktualisiert") {
+            UserDefaults.standard.removeObject(forKey: "geradeAktualisiert")
+            notch.notify(.init(tone: .good, symbol: "checkmark", title: "Diktat ist aktualisiert", detail: "Version \(Updater.build)", sticky: true))
+        }
         if Setup.missing == .say { Setup.done = true }    // schon alles da, etwa nach einem Update
         // Eine entzogene Freigabe fuehrt durch dasselbe Fenster. Fehlt nur der Zugang, genuegt spaeter der Hinweis.
         if Setup.done, [.say, .access].contains(Setup.missing) { settled() } else { setup.show() }
@@ -80,9 +84,21 @@ final class App: NSObject, NSApplicationDelegate {
                 self?.connectFn(); self?.refresh(deep: false)
             } }
         }
+        updater.isFree = { [weak self] in
+            guard let self else { return false }
+            return live == nil && pending.isEmpty && status.regenerating.isEmpty && NSApp.modalWindow == nil
+        }
         updater.isQuiet = { [weak self] in
-            guard let self, live == nil, pending.isEmpty, status.regenerating.isEmpty, loading == nil, NSApp.modalWindow == nil else { return false }
-            return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) > 120
+            self?.loading == nil && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) > 120
+        }
+        updater.onNews = { [weak self] news in
+            let notice: NotchNotice = switch news {
+            case .loading(let n): .init(tone: .neutral, symbol: "arrow.down.circle", title: "Version \(n) wird geladen", detail: "Diktat startet danach kurz neu.", sticky: true)
+            case .restarting: .init(tone: .neutral, symbol: "arrow.clockwise", title: "Diktat startet gleich neu", sticky: true)
+            case .current: .init(tone: .good, symbol: "checkmark", title: "Du hast die neueste Version", detail: "Version \(Updater.build)", sticky: true)
+            case .failed(let why): .init(tone: .warn, symbol: "exclamationmark.triangle.fill", title: "Update hat nicht geklappt", detail: why)
+            }
+            self?.notch.notify(notice)
         }
         updater.onStuck = { [weak self] in
             self?.notch.notify(.init(tone: .warn, symbol: "arrow.down.circle.fill", title: "Neue Version von Diktat", detail: "Dieses Mal musst du sie einmal selbst laden.",
@@ -583,12 +599,17 @@ final class App: NSObject, NSApplicationDelegate {
             let start = menu.insertItem(withTitle: "Mit dem Mac starten", action: #selector(toggleStart), keyEquivalent: "", at: 3)
             start.target = self; start.state = Autostart.wanted && !unattended ? .on : .off
         }
+        if Updater.enabled {
+            menu.insertItem(withTitle: updater.ready.map { "Jetzt aktualisieren (Version \($0.version) ist da)" } ?? "Jetzt aktualisieren", action: #selector(updateNow), keyEquivalent: "", at: 1).target = self
+        }
         if !Autostart.keptAlive {
             menu.addItem(.separator())
             menu.addItem(withTitle: "Diktat beenden", action: #selector(quit), keyEquivalent: "").target = self
         }
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
+
+    @objc private func updateNow() { updater.check(now: true) }
 
     @objc private func toggleStart() {
         // In den Systemeinstellungen abgeschaltet: Das kann nur der Nutzer dort zuruecknehmen.

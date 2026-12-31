@@ -21,7 +21,7 @@ curl -fsSL https://diktat.skael.de/los | sh
 
 Oder [Diktat.dmg](https://github.com/Skael-GmbH/diktat/releases/latest/download/Diktat.dmg) laden, öffnen und auf Diktat doppelklicken. Apple hat Diktat noch nicht geprüft, deshalb hält macOS die Datei an: „Fertig“ klicken, dann in den Systemeinstellungen unter „Datenschutz & Sicherheit“ auf „Dennoch öffnen“. [Hier mit Bildern](https://diktat.skael.de/#steps). In „Programme“ zieht es danach selbst um.
 
-Diktat führt dich durch den Rest und aktualisiert sich danach selbst: Einmal je Stunde fragt es GitHub nach einer neuen Version, nimmt sie nur mit unserer Signatur an und startet neu, wenn gerade niemand am Mac sitzt.
+Diktat führt dich durch den Rest und aktualisiert sich danach selbst: Einmal je Stunde fragt es GitHub nach einer neuen Version, nimmt sie nur mit unserer Signatur an und startet neu, wenn gerade niemand am Mac sitzt. Sofort geht es unter „…“ mit „Jetzt aktualisieren“.
 
 **Selbst bauen** (ohne automatische Updates):
 

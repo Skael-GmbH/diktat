@@ -73,8 +73,12 @@ if [ "$1" = update ]; then    # Kommt Diktat nach einem Update von selbst wieder
   # haben den Schutz nicht, darum hier nachgestellt. Eine Startdatei im Benutzerordner ist davon frei, das zeigt ein Mac mit Schutz und sechs Updates.
   ( gut=" "; while :; do [ "$(steht)" = "$N" ] && for p in $(pgrep -x Diktat); do case "$gut" in *" $p "*) continue;; esac
       case "$(ps -Eww -o command= -p $p)" in *XPC_SERVICE_NAME=de.skael.diktat*) launchctl print "$L" | grep -q "path = $HOME/Library/LaunchAgents/" && gut="$gut$p " || { kill -9 $p; echo x >> /tmp/abgeschossen; };; ?*) gut="$gut$p ";; esac; done; sleep .05; done ) 2>/dev/null &
+  if [ -n "$KNOPF" ]; then    # „Jetzt aktualisieren“, und solange bewegt jemand die Maus: Von selbst kaeme das Update so nie.
+    /tmp/fenster maus $(mitte) 0; sleep 3; t 15 /tmp/fenster ax de.skael.diktat "Zugang und Hilfe" druecken & sleep 2; bild knopf-menue
+    t 10 osascript -e 'tell application "System Events"' -e 'keystroke "jetzt"' -e 'delay 0.5' -e 'key code 36' -e 'end tell'; gedrueckt=$SECONDS; echo "   $(date +%T) gedrueckt"; sleep 1.5; bild knopf-laedt
+    ( while [ "$(steht)" != "$N" ]; do /tmp/fenster maus 300 600; sleep 2; /tmp/fenster maus 400 600; sleep 2; done ) & fi
   weg=0; da=0; ende=$((SECONDS + 330)); while [ $SECONDS -lt $ende ]; do
-    if [ "$(steht)" = "$N" ]; then [ -n "$seit" ] || { seit=$SECONDS; echo "   $(date +%T) neue Version liegt da"; }
+    if [ "$(steht)" = "$N" ]; then [ -n "$seit" ] || { seit=$SECONDS; echo "   $(date +%T) neue Version liegt da"; [ -z "$KNOPF" ] || { [ $((seit - gedrueckt)) -lt 90 ] && echo "ok: per Knopf nach $((seit - gedrueckt)) s" || { echo "FEHLER: per Knopf erst nach $((seit - gedrueckt)) s"; schlecht=1; }; }; }
       if pgrep -x Diktat >/dev/null; then da=$((da + 1)); [ $da = 1 ] && echo "   $(date +%T) laeuft wieder, $((SECONDS - seit)) s danach"; else weg=$((weg + 1)); fi
       [ $((SECONDS - seit)) -gt 60 ] && break; fi; sleep 1; done
   [ -n "$seit" ] || { echo "FEHLER: Update kam nicht"; tail -8 "$D/diktat.log"; cat /tmp/netz.log | tail -5; exit 1; }

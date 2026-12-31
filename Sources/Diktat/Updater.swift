@@ -20,35 +20,58 @@ import Security
 
     nonisolated static let page = URL(string: "https://github.com/Skael-GmbH/diktat/releases/latest")!
     nonisolated static let build = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
-    private static let enabled = Bundle.main.infoDictionary?["DiktatUpdates"] as? Bool == true && Bundle.main.bundlePath.hasPrefix("/Applications/")
+    static let enabled = Bundle.main.infoDictionary?["DiktatUpdates"] as? Bool == true && Bundle.main.bundlePath.hasPrefix("/Applications/")
 
-    var isQuiet: () -> Bool = { false }        // nichts laeuft, niemand sitzt gerade davor
+    enum News { case loading(Int), current, failed(String), restarting }
+
+    var isFree: () -> Bool = { false }         // es geht gerade kein Diktat verloren
+    var isQuiet: () -> Bool = { false }        // niemand sitzt gerade davor
+    var onNews: (News) -> Void = { _ in }      // nur nach „Jetzt aktualisieren“
     var onStuck: () -> Void = {}               // von selbst geht es nicht, der Nutzer muss einmal neu laden
     private var refused = 0                    // diesen Stand nicht jede Stunde neu laden
     private var busy = false
     private var waiting: Timer?
+    private var hurry = false                  // jemand hat „Jetzt aktualisieren“ gewaehlt: nicht auf Ruhe warten
+    private(set) var ready: (app: URL, version: Int)?    // geladen und geprueft
 
-    func check() {
-        guard Self.enabled, !busy, waiting == nil else { return }
+    /// `now`: Der Nutzer will es jetzt und bekommt eine Antwort. Laeuft gerade schon eine Suche, gilt es fuer die.
+    func check(now: Bool = false) {
+        guard Self.enabled else { return }
+        if now { hurry = true; refused = 0 }
+        if ready != nil { if now { wait() }; return }
+        guard !busy else { return }
         busy = true
         Task {
-            defer { busy = false }
+            defer { busy = false; if ready == nil { hurry = false } }
             var latest = 0
             do {
                 latest = try await number("latest/download")
                 // Vorabversionen bekommt nur, wen der Gastgeber dafuer eingetragen hat. Gibt es gerade keine, zaehlt die normale.
                 if Health.wantsEarly { latest = max(latest, (try? await number("download/vorab")) ?? 0) }
-                guard latest > Self.build, latest != refused else { return }
+                guard latest > Self.build, latest != refused else { return tell(.current) }
+                tell(.loading(latest))
                 let app = try await Self.unpack(try await fetch("download/v\(latest)/Diktat.zip"))
                 try await Task.detached { try Self.verify(app); try Self.trial(app) }.value
-                Log.write("Version \(latest) geladen und geprueft, warte auf Ruhe")
-                waiting = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-                    MainActor.assumeIsolated { if self?.isQuiet() == true { self?.install(app, latest) } }
-                }
+                Log.write("Version \(latest) geladen und geprueft, \(hurry ? "gleich" : "warte auf Ruhe")")
+                ready = (app, latest); wait()
             } catch let error as Refusal {
                 refused = latest; Log.write("Version \(latest) abgelehnt: \(error.localizedDescription)")
-                if case .signer = error { onStuck() }
-            } catch { Log.write("Update: \(error.localizedDescription)") }     // kein Netz und Aehnliches: naechste Stunde wieder
+                if case .signer = error { onStuck() } else { tell(.failed(error.localizedDescription)) }
+            } catch { Log.write("Update: \(error.localizedDescription)"); tell(.failed(error.localizedDescription)) }     // kein Netz und Aehnliches: naechste Stunde wieder
+        }
+    }
+
+    private func tell(_ news: News) { if hurry { onNews(news) } }
+
+    /// Eingesetzt wird nie mitten im Diktat, und von selbst erst, wenn gerade niemand am Mac ist.
+    private func wait() {
+        tell(.restarting)
+        waiting?.invalidate()
+        waiting = Timer.scheduledTimer(withTimeInterval: hurry ? 1 : 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let ready = self.ready, self.isFree(), self.hurry || self.isQuiet() else { return }
+                self.install(ready.app, ready.version)
+            }
         }
     }
 
@@ -105,7 +128,7 @@ import Security
     }
 
     private func install(_ app: URL, _ version: Int) {
-        waiting?.invalidate(); waiting = nil
+        waiting?.invalidate(); waiting = nil; ready = nil; let asked = hurry; hurry = false
         let me = Bundle.main.bundleURL, new = me.deletingLastPathComponent().appendingPathComponent(".Diktat.neu.app"), files = FileManager.default
         do {
             try? files.removeItem(at: new)
@@ -119,6 +142,7 @@ import Security
         }
         try? files.removeItem(at: new); try? files.removeItem(at: app.deletingLastPathComponent())
         Log.write("Version \(version) eingesetzt, starte neu")
+        if asked { UserDefaults.standard.set(true, forKey: "geradeAktualisiert"); UserDefaults.standard.synchronize() }    // `exit` wartet nicht aufs Schreiben
         exit(1)    // launchd startet den Dienst nach einem Fehler neu. Sonst oeffnet ihn der Helfer aus dem Selbsttest, siehe Autostart.returnAfterUpdate.
     }
 }
