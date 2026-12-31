@@ -22,6 +22,7 @@ final class FnMonitor {
     private var ateEnter = false, sawGlobe = false
     private var poll: Timer?
     private var sawDown = false
+    private var downAt = 0.0           // wann Fn gedrueckt wurde, nach der Zeit der Taste
     private var gone: Double?          // seit wann die Taste laut System los ist, ohne dass das Loslassen hier ankam
     private let fnKey: Int64 = 63
     /// Schickt macOS beim Loslassen von Fn hinterher. Daran haengt das Emoji-Fenster, auch bei "Keine Aktion", solange laufende
@@ -186,19 +187,20 @@ final class FnMonitor {
             }
             return false
         }
-        if type == .keyDown || type == .keyUp { return key(event.getIntegerValueField(.keyboardEventKeycode), down: type == .keyDown, event.flags) }
+        if type == .keyDown || type == .keyUp { return key(event, down: type == .keyDown) }
         guard type == .flagsChanged, event.getIntegerValueField(.keyboardEventKeycode) == fnKey else { return false }
         let at = Self.pressed(at: event.timestamp, now: now)
         event.flags.contains(.maskSecondaryFn) ? down(at) : up(at)
         return true
     }
 
-    private func key(_ code: Int64, down: Bool, _ flags: CGEventFlags) -> Bool {
+    private func key(_ event: CGEvent, down: Bool) -> Bool {
+        let code = event.getIntegerValueField(.keyboardEventKeycode), flags = event.flags
         if code == globeKey {
             if !sawGlobe { sawGlobe = true; Log.write("Globus-Taste abgefangen") }
             return true
         }
-        if down { gesture.typed() }
+        if down, event.getIntegerValueField(.eventSourceUnixProcessID) != getpid() { gesture.typed() }    // das eigene Einfuegen zaehlt nicht
         guard code == 36 || code == 76 else { return false }    // Enter, auch auf dem Ziffernblock
         if ateEnter { ateEnter = down; return true }            // Wiederholung und Loslassen gehoeren dazu
         // Mit Umschalt oder Command ist es kein "abschicken", das bleibt der App darunter.
@@ -220,8 +222,14 @@ final class FnMonitor {
     /// Die Flags statt keyState: das meldet gehaltene Tasten als losgelassen, solange ein Passwortfeld aktiv ist.
     private var pressed: Bool { CGEventSource.flagsState(.hidSystemState).contains(.maskSecondaryFn) }
 
+    /// Wann das System zuletzt so ein Ereignis der Tastatur sah, auch wenn es hier nie oder erst spaeter ankommt.
+    private func latest(_ type: CGEventType) -> Double {
+        let ago = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: type)
+        return now - ago
+    }
+
     private func down(_ at: Double) {
-        lastDown = now
+        lastDown = now; downAt = at
         // Vor `emit` lesen: Dauert der Start, kann Fn danach schon wieder los sein.
         sawDown = pressed
         let action = gesture.down(at)
@@ -234,7 +242,10 @@ final class FnMonitor {
         poll = later(0.1, repeats: true) { [weak self] in
             guard let self else { return }
             if self.pressed { self.sawDown = true; self.gone = nil } else if self.sawDown {
-                if let gone = self.gone { Log.write("Loslassen von Fn kam nicht an, am Zustand erkannt"); self.up(gone) } else { self.gone = self.now }
+                if let gone = self.gone { Log.write("Loslassen von Fn kam nicht an, am Zustand erkannt"); self.up(gone) } else {
+                    let at = self.latest(.flagsChanged)    // losgelassen wurde frueher, als es hier auffaellt
+                    self.gone = at > self.downAt ? at : self.now
+                }
             }
         }
     }
@@ -242,6 +253,9 @@ final class FnMonitor {
     private func up(_ at: Double) {
         poll?.invalidate(); poll = nil
         if now - at > 0.2 { Log.write(String(format: "Fn kam %.1f s verspaetet an", now - at)) }
+        // Kam eine Taste fast zugleich mit Fn, hoerte `keys` noch nicht zu. Die Globus-Taste folgt erst nach dem Loslassen.
+        let key = latest(.keyDown)
+        if key > downAt, key < at - 0.002 { gesture.typed() }
         emit(gesture.up(at))
         if case .released = gesture.state {
             later(FnGesture.gap) { [weak self] in
