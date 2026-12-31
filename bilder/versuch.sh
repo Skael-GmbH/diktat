@@ -1,6 +1,5 @@
 #!/bin/bash
 # Versuch: Endet ein langsamer Tipp, weil Diktat falsch zaehlt, oder weil der Test-Mac die Taste wirklich laenger hielt? Ein Zeuge liest die Zeitstempel mit.
-sed '/^fn .1; soll "ein Tap/,$d' "$(dirname "$0")/antippen.sh" > /tmp/vorbereiten.sh; . /tmp/vorbereiten.sh
 cat > /tmp/zeuge.swift <<'X'
 import CoreGraphics
 import Foundation
@@ -14,12 +13,16 @@ let tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, opt
 guard let tap else { print("kein Abgriff"); exit(1) }
 CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes); CFRunLoopRun()
 X
-swiftc -O /tmp/zeuge.swift -o /tmp/zeuge && /tmp/zeuge > /tmp/zeuge.txt & sleep 6; [ -x /tmp/zeuge ] || sleep 10
-gut=0; schlecht=0
-for n in $(seq 40); do
-  [ $((n % 8)) != 0 ] || starte true      # auch frisch gestartet, dort fiel es auf
-  z=$(wc -l < "$D/diktat.log"); g=$(/tmp/fenster fn .4); sleep 1.2; w=$(tail -1 /tmp/zeuge.txt); l=$(laeuft)
-  if [ "$l" = 1 ]; then gut=$((gut + 1)); fn .1; else schlecht=$((schlecht + 1)); echo "ENDETE $n: Test sagt $g s, Zeuge: $w"; tail -n +$((z + 1)) "$D/diktat.log" | cut -c1-130 | sed 's/^/      /'; fi
-  echo "$n $l $g $w" >> /tmp/alle.txt; sleep 1
+swiftc -O /tmp/zeuge.swift -o /tmp/zeuge
+sed '/^fn .1; soll "ein Tap/,$d' "$(dirname "$0")/antippen.sh" > /tmp/vorbereiten.sh; . /tmp/vorbereiten.sh
+/tmp/zeuge > /tmp/zeuge.txt & gut=0; schlecht=0
+# Genau der Ablauf aus antippen.sh, denn einzeln wiederholt klappten 240 von 240. Runde 1 auf frischem Mac, jede zweite ohne Bildschirmfoto.
+for n in $(seq 9); do
+  [ $n = 1 ] || starte true
+  z=$(wc -l < "$D/diktat.log"); fn .1; sleep 3; a=$(laeuft); [ $((n % 2)) = 0 ] || screencapture -x /tmp/bilder/laeuft-$n.png; fn .1; sleep 1.5; b=$(laeuft)
+  g=$(/tmp/fenster fn .4); sleep .3; l0=$(laeuft); sleep 1.7; l=$(laeuft); w=$(tail -1 /tmp/zeuge.txt)
+  echo "$n $l (nach 0,3 s: $l0, vorher $a $b) $g $w"
+  if [ "$l" = 1 ]; then gut=$((gut + 1)); fn .1; else schlecht=$((schlecht + 1)); screencapture -x /tmp/bilder/endete-$n.png; echo "ENDETE $n"; tail -n +$((z + 1)) "$D/diktat.log" | cut -c1-150 | sed 's/^/      /'; tail -4 /tmp/zeuge.txt | sed 's/^/      Zeuge /'; fi
+  sleep 1.5
 done
-echo "GESAMT gut $gut, endete $schlecht"; echo "laengste nach Stempel:"; sort -t' ' -k5 -rn /tmp/alle.txt | head -5
+echo "GESAMT gut $gut, endete $schlecht"
