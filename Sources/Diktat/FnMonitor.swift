@@ -234,7 +234,7 @@ final class FnMonitor {
         poll = later(0.1, repeats: true) { [weak self] in
             guard let self else { return }
             if self.pressed { self.sawDown = true; self.gone = nil } else if self.sawDown {
-                if let gone = self.gone { self.up(gone) } else { self.gone = self.now }
+                if let gone = self.gone { Log.write("Loslassen von Fn kam nicht an, am Zustand erkannt"); self.up(gone) } else { self.gone = self.now }
             }
         }
     }

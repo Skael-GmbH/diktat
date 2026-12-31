@@ -118,7 +118,7 @@ enum Delivery: Equatable { case pasted, clipboard(String), lost }
     /// `.cgSessionEventTap`: hinter den Tastatur-Umbauern auf HID-Ebene und hinter dem Hardware-Zustand, eine gehaltene Fn-Taste
     /// kommt nicht dazu. Eigene Quelle ohne Sperrzeit: sonst schluckt macOS nach dem Posten 0,25 s lang echte Tasten.
     /// ponytail: Tastencode 9 ist V auf QWERTZ/QWERTY/AZERTY, nicht auf Dvorak. Dann ueber das Tastaturlayout suchen.
-    private static func pressPaste() -> Bool {
+    @discardableResult static func pressPaste() -> Bool {
         guard let source = CGEventSource(stateID: .privateState),
               let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else { return false }

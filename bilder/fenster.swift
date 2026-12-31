@@ -67,6 +67,11 @@ case "fn":      // Fn halten, so lange wie angegeben; mit einer Tastennummer dah
         if flags != [], a.count > 3 { for down in [true, false] { let k = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[3])!, keyDown: down)!; k.flags = flags; k.post(tap: .cghidEventTap) } }
         if flags != [] { pressed = at; Thread.sleep(forTimeInterval: Double(a[2])!) } else { print(String(format: "%.2f", at.timeIntervalSince(pressed))) }
     }
+case "tipps":   // tipps <halten> [<pause> <halten> ...]: mehrere Tipps aus einem Prozess, sonst macht dessen Start die Pause zu lang
+    func post(_ key: CGKeyCode, _ flags: CGEventFlags) { let e = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: flags != [])!; e.type = .flagsChanged; e.flags = flags; e.post(tap: .cghidEventTap) }
+    post(0, []); Thread.sleep(forTimeInterval: 0.05)
+    for (i, s) in a.dropFirst(2).enumerated() { post(63, i % 2 == 0 ? .maskSecondaryFn : []); Thread.sleep(forTimeInterval: Double(s)!) }
+    if a.count % 2 == 1 { post(63, []) }
 case "zeuge":   // schreibt mit, wann Fn laut Zeitstempel gedrueckt und losgelassen wurde
     setvbuf(stdout, nil, _IOLBF, 0)
     guard let port = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: 1 << CGEventMask(CGEventType.flagsChanged.rawValue), callback: { _, _, e, _ in

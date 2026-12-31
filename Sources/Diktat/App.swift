@@ -242,6 +242,7 @@ final class App: NSObject, NSApplicationDelegate {
         thefts = 0; if rival?.steals == true { rival = nil }    // die Taste kommt an
         refresh(deep: false, quiet: true)
         if let hurdle = status.hurdles.first(where: \.blocking) {
+            Log.write("Start geht nicht: \(hurdle.title)")
             if hurdle.fix == nil { Permissions.request { [weak self] in self?.refresh(deep: false) } }
             return notch.notify(.init(tone: .bad, symbol: "mic.slash.fill", title: hurdle.title, detail: hurdle.detail, sticky: true, action: open(hurdle)))
         }

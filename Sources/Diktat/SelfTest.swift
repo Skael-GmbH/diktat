@@ -29,6 +29,7 @@ enum SelfTest {
         // Die App haengt, der Abgriff laeuft: bilder/einfrieren.sh misst solange, ob Tasten noch durchkommen.
         case "--haengen": let fn = FnMonitor(); print("verbunden", fn.start()); if args.count > 1 { fn.watchMain(6) }; Thread.sleep(forTimeInterval: args.count > 1 ? 25 : 8); exit(0)
         case "--dieb" where args.count == 2: MainActor.assumeIsolated { thief(URL(fileURLWithPath: args[1])) }
+        case "--tasten" where args.count == 2: MainActor.assumeIsolated { ownPaste(URL(fileURLWithPath: args[1])) }
         case "--annehmen" where args.count == 2:
             do { try Updater.verify(URL(fileURLWithPath: args[1])); print("ja"); exit(0) } catch { print("nein: \(error.localizedDescription)"); exit(1) }
         default: print("--test | --probe datei.wav [tempo]"); exit(2)
@@ -144,6 +145,26 @@ enum SelfTest {
         press(); let second = (stolen, started, taken)
         let ok = ready && Permissions.trusted && port != nil && first == (1, 0, 2) && second == (1, 1, 2)
         try? "\(ok ? "ok" : "FEHLER"): verbunden \(ready), stille Abfrage \(CGPreflightPostEventAccess()), gestohlen/gestartet/beim Dieb \(first) dann \(second)\nfaengt sonst ab: \(Rivals.swallowing().compactMap(\.localizedName)), diktiert auch: \(Rivals.dictating()?.localizedName ?? "niemand")\n".write(to: out, atomically: true, encoding: .utf8)
+        fn.stop(); exit(ok ? 0 : 1)
+    }
+
+    /// Fuegt Diktat gerade den vorigen Text ein, waehrend jemand den naechsten Tipp macht, ist das keine fremde Taste. Wie `thief` aus dem signierten Paket starten.
+    @MainActor static func ownPaste(_ out: URL) -> Never {
+        nonisolated(unsafe) var seen: [FnGesture.Action] = []
+        let fn = FnMonitor()
+        fn.single = true; fn.onAction = { seen.append($0) }
+        let ready = fn.start()
+        func post(_ key: CGKeyCode, _ flags: CGEventFlags) {
+            let e = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: flags != []); e?.type = .flagsChanged; e?.flags = flags; e?.post(tap: .cghidEventTap)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        post(0, [])    // das erste Ereignis haengt auf frischen Macs
+        let start = Date()
+        post(63, .maskSecondaryFn); Paster.pressPaste(); RunLoop.main.run(until: Date().addingTimeInterval(0.1)); post(63, [])
+        let held = Date().timeIntervalSince(start)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        let ok = ready && seen == [.start, .lock]
+        try? "\(ok ? "ok" : "FEHLER"): eigenes Einfuegen mitten im Tipp, Aktionen \(seen), Dauer \(held)\n".write(to: out, atomically: true, encoding: .utf8)
         fn.stop(); exit(ok ? 0 : 1)
     }
 
