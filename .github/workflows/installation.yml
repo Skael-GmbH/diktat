@@ -32,7 +32,7 @@ jobs:
     if: ${{ inputs.nur != 'einfrieren' }}
     strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, xcode-27], was: "${{ fromJSON(contains('antippen mac lernen ohr apple felder oeffnen notch meldung neu zweit dienst einrichten versuch schuss tempo update leerzeichen rand', inputs.nur || '-') && format('[\"{0}\"]', inputs.nur) || '[\"kopieren\",\"programme\",\"oeffnen\",\"notch\",\"neu\",\"meldung\",\"zweit\",\"dienst\",\"einrichten\",\"schuss\",\"leerzeichen\",\"lernen\",\"mac\",\"antippen\"]') }}" } }
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: ${{ contains('ohr update rand felder lernen mac', matrix.was) && 10 || 5 }}
+    timeout-minutes: ${{ contains('ohr update rand felder lernen mac antippen', matrix.was) && 10 || 5 }}
     steps:
       - uses: actions/checkout@v5
       - run: gh release download $VERSION -p Diktat.zip && ditto -x -k Diktat.zip /Applications

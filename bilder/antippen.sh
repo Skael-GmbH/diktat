@@ -25,5 +25,8 @@ perl -e 'alarm 15; exec @ARGV' /tmp/fenster ax de.skael.diktat "Zugang und Hilfe
 osascript -e 'tell application "System Events"' -e 'keystroke "fn"' -e 'delay 0.5' -e 'key code 36' -e 'end tell'; sleep 1; screencapture -x /tmp/bilder/meldung.png; /tmp/fenster maus $((B / 2)) 600; sleep 1; screencapture -x /tmp/bilder/meldung-maus-weg.png
 [ "$(defaults read de.skael.diktat fnAntippen)" = 1 ] && echo "ok: im Menue eingeschaltet" || { echo "FEHLER: im Menue nicht eingeschaltet"; schlecht=1; }
 fn .1; soll "gilt sofort" 1 2; fn .1; soll "und beendet" 0 1.5
+# Vergessen zu beenden: Nach zwei Minuten ohne Sprache ist von selbst Schluss, vorher nicht. Danach startet der naechste Tap wieder.
+sleep 1; fn .1; soll "nach 95 s Stille laeuft es noch" 1 95; soll "nach gut zwei Minuten Stille ist Schluss" 0 50; screencapture -x /tmp/bilder/vergessen.png
+fn .1; soll "danach startet ein Tap wieder" 1 2; fn .1; soll "und beendet sie" 0 1.5
 pgrep -x Diktat >/dev/null || { echo "FEHLER: Diktat ist weg"; schlecht=1; }
 tail -25 "$D/diktat.log"; exit $schlecht
