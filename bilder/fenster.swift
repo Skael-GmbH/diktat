@@ -57,11 +57,13 @@ case "taps":    // wer haengt in der Leitung der Tasten?
     var n: UInt32 = 0; CGGetEventTapList(0, nil, &n); var all = [CGEventTapInformation](repeating: .init(), count: Int(n)); CGGetEventTapList(n, &all, &n)
     for t in all { print("  tap", NSRunningApplication(processIdentifier: t.tappingProcess)?.localizedName ?? "\(t.tappingProcess)", t.options == .defaultTap ? "schluckt" : "liest", t.enabled ? "an" : "aus") }
 case "fn":      // Fn halten, so lange wie angegeben; mit einer Tastennummer dahinter wird die dabei gedrueckt. Sagt, wie lange es wirklich war
+    // Beide Zeiten vor dem Abschicken: Das haengt auf frischen Macs manchmal eine halbe Sekunde, und die Taste gilt da schon als gedrueckt.
     var pressed = Date()
     for flags in [CGEventFlags.maskSecondaryFn, []] {
+        let at = Date()
         let e = CGEvent(keyboardEventSource: nil, virtualKey: 63, keyDown: flags != [])!; e.type = .flagsChanged; e.flags = flags; e.post(tap: .cghidEventTap)
         if flags != [], a.count > 3 { for down in [true, false] { let k = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[3])!, keyDown: down)!; k.flags = flags; k.post(tap: .cghidEventTap) } }
-        if flags != [] { pressed = Date(); Thread.sleep(forTimeInterval: Double(a[2])!) } else { print(String(format: "%.2f", -pressed.timeIntervalSinceNow)) }
+        if flags != [] { pressed = at; Thread.sleep(forTimeInterval: Double(a[2])!) } else { print(String(format: "%.2f", at.timeIntervalSince(pressed))) }
     }
 case "stau":    // stau <Prozess>: kurzer Tap, bei dem der Prozess mitten im Druck einschlaeft und das Loslassen erst spaet erfaehrt
     func fn(_ flags: CGEventFlags) { let e = CGEvent(keyboardEventSource: nil, virtualKey: 63, keyDown: flags != [])!; e.type = .flagsChanged; e.flags = flags; e.post(tap: .cghidEventTap) }
