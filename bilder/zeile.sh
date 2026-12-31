@@ -11,7 +11,8 @@ open -g /Applications/Diktat.app; for _ in $(seq 40); do [ -n "$(dienst)" ] && b
 curl -fsSL https://diktat.skael.de/los | sed "s#latest/download#download/$NACH#" | sh || { echo "FEHLER: Zeile endet mit Fehler"; schlecht=1; }
 for s in 5 30 40; do sleep $s; echo "nach weiteren $s s: Version $(steht), laeuft $(pgrep -x Diktat | tr '\n' ' '), Dienst $(dienst)"; done; screencapture -x /tmp/bilder/danach.png
 P=$(pgrep -x Diktat); [ "v$(steht)" = "$NACH" ] && [ "$(echo $P | wc -w | tr -d ' ')" = 1 ] && echo "ok: $NACH laeuft, genau einmal" || { echo "FEHLER: Version $(steht), laeuft: $P"; schlecht=1; }
-[ -n "$P" ] && [ "$P" = "$(dienst)" ] && echo "ok: als Dienst" || { echo "FEHLER: nicht als Dienst"; schlecht=1; }
+# Auf macOS 27 fehlt hier die Mikrofon-Freigabe, darum steht das Einrichten offen und Diktat wird noch kein Dienst.
+grep -q "beginnt bei microphone" "$D/diktat.log" || { [ -n "$P" ] && [ "$P" = "$(dienst)" ] && echo "ok: als Dienst" || { echo "FEHLER: nicht als Dienst"; schlecht=1; }; }
 [ "$(cat "$D/openrouter.key")" = "$c" ] && echo "ok: Zugang noch da" || { echo "FEHLER: Zugang weg"; schlecht=1; }
 /usr/bin/pgrep -x CoreServicesUIAgent >/dev/null && osascript -e 'tell application "System Events" to get name of every window of process "CoreServicesUIAgent"'
 grep -E "gestartet|Autostart|Einrichten" "$D/diktat.log" | tail -8; exit $schlecht
