@@ -7,7 +7,8 @@ for r in "$T|Accessibility" "$HOME$T|Microphone"; do IFS='|' read -r db was <<< 
   sudo sqlite3 "$db" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('kTCCService$was','de.skael.diktat',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; done; sudo killall tccd; killall tccd; sleep 1
 steht() { /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' /Applications/Diktat.app/Contents/Info.plist; }
 dienst() { launchctl print "$L" 2>/dev/null | awk '/^\tpid = /{print $3}'; }
-open -g /Applications/Diktat.app; for _ in $(seq 40); do [ -n "$(dienst)" ] && break; sleep 1; done; sleep 5; echo "vorher: Version $(steht), laeuft $(pgrep -x Diktat | tr '\n' ' '), Dienst $(dienst)"
+# 20 s, weil macOS einen Dienst nur dann sofort neu startet, wenn er laenger als 10 s lief. Vorher faellt der Fehler nicht auf.
+open -g /Applications/Diktat.app; for _ in $(seq 40); do [ -n "$(dienst)" ] && break; sleep 1; done; sleep 20; echo "vorher: Version $(steht), laeuft $(pgrep -x Diktat | tr '\n' ' '), Dienst $(dienst)"
 # Liegt hier ein los.probe, wird das geprueft, bevor es auf die Seite geht.
 { cat "$(dirname "$0")/los.probe" 2>/dev/null || curl -fsSL https://diktat.skael.de/los; } | sed "s#latest/download#download/$NACH#" | sh || { echo "FEHLER: Zeile endet mit Fehler"; schlecht=1; }
 for s in 5 30 40; do sleep $s; echo "nach weiteren $s s: Version $(steht), laeuft $(pgrep -x Diktat | tr '\n' ' '), Dienst $(dienst)"; done; screencapture -x /tmp/bilder/danach.png
