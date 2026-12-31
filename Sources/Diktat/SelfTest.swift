@@ -175,6 +175,7 @@ enum SelfTest {
         check(play(single: true, [("d", 0), ("u", 60)]) == [.start, .stop], "halten geht weiterhin")
         check(play(single: true, [("d", 0), ("u", 0.1), ("e", 60), ("d", 61), ("u", 61.1)]) == [.start, .lock, .stop, .start, .lock], "Enter beendet auch hier")
         check(play(single: true, [("d", 0), ("k", 0.05), ("u", 0.1)]) == [.start, .stop], "Fn+Entf laesst nichts laufen")
+        check(FnMonitor.pressed(at: 99_500_000_000, now: 100) == 99.5 && FnMonitor.pressed(at: 0, now: 100) == 100 && FnMonitor.pressed(at: 101_000_000_000, now: 100) == 100, "Zeit der Taste")
         var rec = Recording(id: "x", startedAt: Date())
         rec.segments = [("Hallo", 0), ("", 15), ("", 40)].map { Segment(start: $0.1, end: $0.1 + 20, voiced: 0, text: $0.0) }; let still = rec.quiet
         rec.segments.append(Segment(start: 60, end: 75, voiced: 0)); check(still == 40 && rec.quiet == 0, "Stille am Ende: \(still), \(rec.quiet)")

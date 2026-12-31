@@ -22,6 +22,7 @@ final class FnMonitor {
     private var ateEnter = false, sawGlobe = false
     private var poll: Timer?
     private var sawDown = false
+    private var gone: Double?          // seit wann die Taste laut System los ist, ohne dass das Loslassen hier ankam
     private let fnKey: Int64 = 63
     /// Schickt macOS beim Loslassen von Fn hinterher. Daran haengt das Emoji-Fenster, auch bei "Keine Aktion", solange laufende
     /// Programme noch die alte Einstellung kennen.
@@ -187,7 +188,8 @@ final class FnMonitor {
         }
         if type == .keyDown || type == .keyUp { return key(event.getIntegerValueField(.keyboardEventKeycode), down: type == .keyDown, event.flags) }
         guard type == .flagsChanged, event.getIntegerValueField(.keyboardEventKeycode) == fnKey else { return false }
-        event.flags.contains(.maskSecondaryFn) ? down() : up()
+        let at = Self.pressed(at: event.timestamp, now: now)
+        event.flags.contains(.maskSecondaryFn) ? down(at) : up(at)
         return true
     }
 
@@ -208,28 +210,39 @@ final class FnMonitor {
 
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
+    /// Wann die Taste wirklich gedrueckt wurde. Stockt der Mac, kommen Druck und Loslassen verschieden spaet an, und ein Tipp saehe aus wie Halten.
+    /// Traegt das Ereignis keine glaubhafte Zeit, zaehlt die Ankunft.
+    static func pressed(at stamp: UInt64, now: Double) -> Double {
+        let at = Double(stamp) / 1e9
+        return (now - 5...now).contains(at) ? at : now
+    }
+
     /// Die Flags statt keyState: das meldet gehaltene Tasten als losgelassen, solange ein Passwortfeld aktiv ist.
     private var pressed: Bool { CGEventSource.flagsState(.hidSystemState).contains(.maskSecondaryFn) }
 
-    private func down() {
+    private func down(_ at: Double) {
         lastDown = now
         // Vor `emit` lesen: Dauert der Start, kann Fn danach schon wieder los sein.
         sawDown = pressed
-        let action = gesture.down(now)
+        let action = gesture.down(at)
         watchKeys()
         emit(action)
         // Geht das Loslassen verloren (z. B. Passwortfeld), liefe die Aufnahme ewig: Taste nachpruefen.
         // Nur gueltig, wenn das System den Druck ueberhaupt schon einmal gemeldet hat.
-        poll?.invalidate()
+        // Erst beim zweiten Mal glauben: Nach einem Stocken kommt diese Uhr dran, bevor das Loslassen samt richtiger Zeit eintrifft.
+        poll?.invalidate(); gone = nil
         poll = later(0.1, repeats: true) { [weak self] in
             guard let self else { return }
-            if self.pressed { self.sawDown = true } else if self.sawDown { self.up() }
+            if self.pressed { self.sawDown = true; self.gone = nil } else if self.sawDown {
+                if let gone = self.gone { self.up(gone) } else { self.gone = self.now }
+            }
         }
     }
 
-    private func up() {
+    private func up(_ at: Double) {
         poll?.invalidate(); poll = nil
-        emit(gesture.up(now))
+        if now - at > 0.2 { Log.write(String(format: "Fn kam %.1f s verspaetet an", now - at)) }
+        emit(gesture.up(at))
         if case .released = gesture.state {
             later(FnGesture.gap) { [weak self] in
                 guard let self else { return }

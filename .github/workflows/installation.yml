@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: gh release download $VERSION -p Diktat.zip && ditto -x -k Diktat.zip /Applications
         env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ inputs.version }}" }
-      - if: ${{ inputs.nach }}
+      - if: ${{ inputs.nach && inputs.nach != 'repo' }}
         run: gh release download $NACH -p Diktat.zip -D /tmp/nach
         env: { GH_TOKEN: "${{ github.token }}", NACH: "${{ inputs.nach }}" }
       - run: bash bilder/${{ matrix.was }}.sh

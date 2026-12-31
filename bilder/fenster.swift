@@ -63,6 +63,10 @@ case "fn":      // Fn halten, so lange wie angegeben; mit einer Tastennummer dah
         if flags != [], a.count > 3 { for down in [true, false] { let k = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[3])!, keyDown: down)!; k.flags = flags; k.post(tap: .cghidEventTap) } }
         if flags != [] { pressed = Date(); Thread.sleep(forTimeInterval: Double(a[2])!) } else { print(String(format: "%.2f", -pressed.timeIntervalSinceNow)) }
     }
+case "stau":    // stau <Prozess>: kurzer Tap, bei dem der Prozess mitten im Druck einschlaeft und das Loslassen erst spaet erfaehrt
+    func fn(_ flags: CGEventFlags) { let e = CGEvent(keyboardEventSource: nil, virtualKey: 63, keyDown: flags != [])!; e.type = .flagsChanged; e.flags = flags; e.post(tap: .cghidEventTap) }
+    let pid = pid_t(a[2])!
+    fn(.maskSecondaryFn); Thread.sleep(forTimeInterval: 0.15); kill(pid, SIGSTOP); Thread.sleep(forTimeInterval: 0.05); fn([]); Thread.sleep(forTimeInterval: 0.6); kill(pid, SIGCONT)
 case "fern":    // fern <Text> <Sekunden>: kopiert wie ein iPhone, der Inhalt kommt erst nach so vielen Sekunden
     final class Fern: NSObject, NSPasteboardItemDataProvider {
         func pasteboard(_ board: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) { Thread.sleep(forTimeInterval: Double(a[3])!); item.setString(a[2], forType: type) }
