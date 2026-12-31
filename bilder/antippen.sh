@@ -11,7 +11,8 @@ fi
 starte() { launchctl bootout gui/$(id -u)/de.skael.diktat 2>/dev/null; pkill -x Diktat; sleep 1; defaults write de.skael.diktat fnAntippen -bool $1; perl -e 'alarm 20; exec @ARGV' open -g /Applications/Diktat.app; sleep 5; }
 fn() { /tmp/fenster fn "$@" >/dev/null; }
 laeuft() { grep -l '"recording"' "$D"/Aufnahmen/*/meta.json 2>/dev/null | wc -l | tr -d ' '; }
-soll() { sleep "$3"; ist=$(laeuft); [ "$ist" = "$2" ] && echo "ok: $1" || { schlecht=1; echo "FEHLER: $1 (laufende Aufnahmen: $ist, soll $2)"; }; }
+soll() { sleep "$3"; ist=$(laeuft); [ "$ist" = "$2" ] && echo "ok: $1" || { schlecht=1; echo "FEHLER: $1 (laufende Aufnahmen: $ist, soll $2)"; tail -6 /tmp/zeuge.txt | tr '\n' ' ' | sed 's/^/   Tasten: /'; echo; }; }
+/tmp/fenster zeuge > /tmp/zeuge.txt & trap "kill $!" EXIT
 starte true
 if /tmp/fenster liste | grep -q "Diktat einrichten"; then    # macOS 27 nimmt die Mikrofon-Freigabe nur per Klick
   /tmp/fenster ax de.skael.diktat "Mikrofon erlauben" druecken; sleep 2.5; for p in UserNotificationCenter universalAccessAuthWarn CoreServicesUIAgent; do perl -e 'alarm 10; exec @ARGV' /tmp/fenster ax $p '^(Allow|Erlauben|OK)$' druecken; done; sleep 2; starte true; fi

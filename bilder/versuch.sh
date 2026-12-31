@@ -1,28 +1,27 @@
 #!/bin/bash
-# Versuch: Endet ein langsamer Tipp, weil Diktat falsch zaehlt, oder weil der Test-Mac die Taste wirklich laenger hielt? Ein Zeuge liest die Zeitstempel mit.
-cat > /tmp/zeuge.swift <<'X'
-import CoreGraphics
-import Foundation
-setvbuf(stdout, nil, _IOLBF, 0)
-var ab = 0.0, kam = 0.0
-let tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: 1 << CGEventMask(CGEventType.flagsChanged.rawValue), callback: { _, _, e, _ in
-    guard e.getIntegerValueField(.keyboardEventKeycode) == 63 else { return Unmanaged.passUnretained(e) }
-    let t = Double(e.timestamp) / 1e9, now = ProcessInfo.processInfo.systemUptime
-    if e.flags.contains(.maskSecondaryFn) { ab = t; kam = now } else { print(String(format: "gehalten %.3f nach Stempel, %.3f nach Ankunft, zuletzt %.3f verspaetet", t - ab, now - kam, now - t)) }
-    return Unmanaged.passUnretained(e) }, userInfo: nil)
-guard let tap else { print("kein Abgriff"); exit(1) }
-CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes); CFRunLoopRun()
-X
-swiftc -O /tmp/zeuge.swift -o /tmp/zeuge
-sed '/^fn .1; soll "ein Tap/,$d' "$(dirname "$0")/antippen.sh" > /tmp/vorbereiten.sh; . /tmp/vorbereiten.sh
-/tmp/zeuge > /tmp/zeuge.txt & gut=0; schlecht=0
-# Genau der Ablauf aus antippen.sh, denn einzeln wiederholt klappten 240 von 240. Runde 1 auf frischem Mac, jede zweite ohne Bildschirmfoto.
-for n in $(seq 9); do
-  [ $n = 1 ] || starte true
-  z=$(wc -l < "$D/diktat.log"); fn .1; sleep 3; a=$(laeuft); [ $((n % 2)) = 0 ] || screencapture -x /tmp/bilder/laeuft-$n.png; fn .1; sleep 1.5; b=$(laeuft)
-  g=$(/tmp/fenster fn .4); sleep .3; l0=$(laeuft); sleep 1.7; l=$(laeuft); w=$(tail -1 /tmp/zeuge.txt)
-  echo "$n $l (nach 0,3 s: $l0, vorher $a $b) $g $w"
-  if [ "$l" = 1 ]; then gut=$((gut + 1)); fn .1; else schlecht=$((schlecht + 1)); screencapture -x /tmp/bilder/endete-$n.png; echo "ENDETE $n"; tail -n +$((z + 1)) "$D/diktat.log" | cut -c1-150 | sed 's/^/      /'; tail -4 /tmp/zeuge.txt | sed 's/^/      Zeuge /'; fi
-  sleep 1.5
-done
-echo "GESAMT gut $gut, endete $schlecht"
+# Versuch: Tut Diktat genau das, was die echten Tastenzeiten verlangen? Ohne Aufwaermen, damit die Test-Macs stocken wie zuvor.
+sed '/^fn .1; soll "ein Tap/,$d' "$(dirname "$0")/antippen.sh" > /tmp/vorbereiten.sh; export KALT=1; . /tmp/vorbereiten.sh
+mal() { n=$(wc -l < /tmp/zeuge.txt); "$@"; sleep 1.6; l=$(laeuft); echo "$1 $l $(tail -n +$((n + 1)) /tmp/zeuge.txt | tr '\n' ' ')" >> /tmp/alle.txt; [ "$l" = 0 ] || { fn .1; sleep 1.5; [ "$(laeuft)" = 0 ] || { fn .1; sleep 1.5; }; }; }
+einmal() { fn .1; }; langsam() { fn .4; }; doppelt() { fn .1; sleep .1; fn .1; }
+for r in 1 2 3 4 5 6 7 8 9; do [ $((r % 4)) != 0 ] || starte true; mal einmal; mal doppelt; mal langsam; done
+python3 - <<'P'
+# Dieselben Regeln wie FnGesture mit `single`, aus den Zeitstempeln gerechnet
+def soll(ev):
+    z, t0, kette, an = "ruhe", 0, False, 0
+    for art, t in ev:
+        if z in ("los", "aus") and t - t0 >= .345: an = 0; z = "ruhe"
+        if art == "ab":
+            if z == "ruhe": z, t0, kette, an = "ab", t, False, 1
+            elif z == "los": z, t0, kette = "ab", t, True
+            elif z == "zu": z, t0, kette, an = ("aus", t, False, 0) if t - t0 >= .35 else ("ab", t, True, 1)
+        elif z == "aus": t0 = t
+        elif z == "ab": z, t0 = ("zu", t) if t - t0 < .6 else ("los", t)
+    return 0 if z == "los" else an
+falsch = daneben = 0
+for zeile in open("/tmp/alle.txt"):
+    w = zeile.split(); ev = [(a, float(t)) for a, t in zip(w[2::2], w[3::2])]
+    s = soll(ev); d = " ".join("%.2f" % (b[1] - a[1]) for a, b in zip(ev, ev[1:]))
+    if s != int(w[1]): falsch += 1; print("FALSCH", w[0], "laeuft", w[1], "soll", s, "| Abstaende", d)
+    elif s != 1: daneben += 1; print("DANEBEN", w[0], "endete zu Recht | Abstaende", d)
+print("GESAMT", sum(1 for _ in open("/tmp/alle.txt")), "Diktat falsch:", falsch, "Test-Mac daneben:", daneben)
+P

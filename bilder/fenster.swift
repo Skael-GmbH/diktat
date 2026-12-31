@@ -58,6 +58,8 @@ case "taps":    // wer haengt in der Leitung der Tasten?
     for t in all { print("  tap", NSRunningApplication(processIdentifier: t.tappingProcess)?.localizedName ?? "\(t.tappingProcess)", t.options == .defaultTap ? "schluckt" : "liest", t.enabled ? "an" : "aus") }
 case "fn":      // Fn halten, so lange wie angegeben; mit einer Tastennummer dahinter wird die dabei gedrueckt. Sagt, wie lange es wirklich war
     // Beide Zeiten vor dem Abschicken: Das haengt auf frischen Macs manchmal eine halbe Sekunde, und die Taste gilt da schon als gedrueckt.
+    // Darum vorher ein Ereignis ohne Wirkung: Dann haengt das und nicht der Tipp.
+    if ProcessInfo.processInfo.environment["KALT"] == nil { let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false)!; e.type = .flagsChanged; e.flags = []; e.post(tap: .cghidEventTap); Thread.sleep(forTimeInterval: 0.05) }
     var pressed = Date()
     for flags in [CGEventFlags.maskSecondaryFn, []] {
         let at = Date()
@@ -65,6 +67,12 @@ case "fn":      // Fn halten, so lange wie angegeben; mit einer Tastennummer dah
         if flags != [], a.count > 3 { for down in [true, false] { let k = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(a[3])!, keyDown: down)!; k.flags = flags; k.post(tap: .cghidEventTap) } }
         if flags != [] { pressed = at; Thread.sleep(forTimeInterval: Double(a[2])!) } else { print(String(format: "%.2f", at.timeIntervalSince(pressed))) }
     }
+case "zeuge":   // schreibt mit, wann Fn laut Zeitstempel gedrueckt und losgelassen wurde
+    setvbuf(stdout, nil, _IOLBF, 0)
+    guard let port = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: 1 << CGEventMask(CGEventType.flagsChanged.rawValue), callback: { _, _, e, _ in
+        if e.getIntegerValueField(.keyboardEventKeycode) == 63 { print(e.flags.contains(.maskSecondaryFn) ? "ab" : "auf", String(format: "%.3f", Double(e.timestamp) / 1e9)) }
+        return Unmanaged.passUnretained(e) }, userInfo: nil) else { print("kein Abgriff"); exit(1) }
+    CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes); CFRunLoopRun()
 case "stau":    // stau <Prozess>: kurzer Tap, bei dem der Prozess mitten im Druck einschlaeft und das Loslassen erst spaet erfaehrt
     func fn(_ flags: CGEventFlags) { let e = CGEvent(keyboardEventSource: nil, virtualKey: 63, keyDown: flags != [])!; e.type = .flagsChanged; e.flags = flags; e.post(tap: .cghidEventTap) }
     let pid = pid_t(a[2])!
