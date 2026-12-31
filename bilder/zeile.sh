@@ -8,9 +8,12 @@ for r in "$T|Accessibility" "$HOME$T|Microphone"; do IFS='|' read -r db was <<< 
 steht() { /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' /Applications/Diktat.app/Contents/Info.plist; }
 dienst() { launchctl print "$L" 2>/dev/null | awk '/^\tpid = /{print $3}'; }
 open -g /Applications/Diktat.app; for _ in $(seq 40); do [ -n "$(dienst)" ] && break; sleep 1; done; sleep 5; echo "vorher: Version $(steht), laeuft $(pgrep -x Diktat | tr '\n' ' '), Dienst $(dienst)"
-curl -fsSL https://diktat.skael.de/los | sed "s#latest/download#download/$NACH#" | sh || { echo "FEHLER: Zeile endet mit Fehler"; schlecht=1; }
+# Liegt hier ein los.probe, wird das geprueft, bevor es auf die Seite geht.
+{ cat "$(dirname "$0")/los.probe" 2>/dev/null || curl -fsSL https://diktat.skael.de/los; } | sed "s#latest/download#download/$NACH#" | sh || { echo "FEHLER: Zeile endet mit Fehler"; schlecht=1; }
 for s in 5 30 40; do sleep $s; echo "nach weiteren $s s: Version $(steht), laeuft $(pgrep -x Diktat | tr '\n' ' '), Dienst $(dienst)"; done; screencapture -x /tmp/bilder/danach.png
-P=$(pgrep -x Diktat); [ "v$(steht)" = "$NACH" ] && [ "$(echo $P | wc -w | tr -d ' ')" = 1 ] && echo "ok: $NACH laeuft, genau einmal" || { echo "FEHLER: Version $(steht), laeuft: $P"; schlecht=1; }
+# Die Datei genuegt nicht: Am 31.12.2026 lag die neue Version da, und im Speicher lief weiter die alte.
+P=$(pgrep -x Diktat); neu=$(stat -f %i /Applications/Diktat.app/Contents/MacOS/Diktat); [ "$(lsof -p "${P%% *}" 2>/dev/null | awk '/txt/ && /MacOS\/Diktat/ {print $8}')" = "$neu" ] && echo "ok: im Speicher laeuft die neue" || { echo "FEHLER: im Speicher laeuft noch die alte"; schlecht=1; }
+[ "v$(steht)" = "$NACH" ] && [ "$(echo $P | wc -w | tr -d ' ')" = 1 ] && echo "ok: $NACH laeuft, genau einmal" || { echo "FEHLER: Version $(steht), laeuft: $P"; schlecht=1; }
 # Auf macOS 27 fehlt hier die Mikrofon-Freigabe, darum steht das Einrichten offen und Diktat wird noch kein Dienst.
 grep -q "beginnt bei microphone" "$D/diktat.log" || { [ -n "$P" ] && [ "$P" = "$(dienst)" ] && echo "ok: als Dienst" || { echo "FEHLER: nicht als Dienst"; schlecht=1; }; }
 [ "$(cat "$D/openrouter.key")" = "$c" ] && echo "ok: Zugang noch da" || { echo "FEHLER: Zugang weg"; schlecht=1; }
